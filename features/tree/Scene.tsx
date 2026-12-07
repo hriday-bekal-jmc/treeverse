@@ -1,0 +1,192 @@
+"use client";
+
+import { useEffect, useMemo, useRef } from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Environment, Lightformer, OrbitControls, PerformanceMonitor } from "@react-three/drei";
+import { Bloom, EffectComposer, ToneMapping, Vignette } from "@react-three/postprocessing";
+import { ToneMappingMode } from "postprocessing";
+import { useReducedMotion } from "motion/react";
+import * as THREE from "three";
+import { Atmosphere, Tree, anchorByKey, scrollProgress } from "./Tree";
+import { effectiveTier, useViewer } from "@/stores/viewer";
+
+export type SceneMode = "hero" | "explore";
+
+export default function Scene({ mode }: { mode: SceneMode }) {
+  const motion = !useReducedMotion();
+  const tier = useViewer(effectiveTier);
+  const set = useViewer((s) => s.set);
+
+  useEffect(() => {
+    const nav = navigator as Navigator & { deviceMemory?: number };
+    const weak = (nav.hardwareConcurrency ?? 8) <= 4 || (nav.deviceMemory ?? 8) <= 4;
+    set({ tier: weak ? "low" : "high" });
+  }, [set]);
+
+  const mobile = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
+  const maxDpr = tier === "low" ? 1.25 : mobile ? 1.5 : 2;
+
+  return (
+    <Canvas
+      frameloop={motion ? "always" : "demand"}
+      dpr={[1, maxDpr]}
+      camera={{ position: [0, 5.5, 15], fov: 36, near: 0.1, far: 120 }}
+      gl={{ antialias: tier === "low", powerPreference: "high-performance", alpha: false }}
+      onCreated={({ gl }) => {
+        gl.domElement.addEventListener("webglcontextlost", (e) => {
+          e.preventDefault();
+          set({ contextLost: true });
+        });
+        requestAnimationFrame(() => set({ ready: true }));
+      }}
+      aria-hidden
+    >
+      <color attach="background" args={["#030907"]} />
+      <PerformanceMonitor onDecline={() => useViewer.getState().quality === "auto" && set({ tier: "low" })} />
+      <hemisphereLight args={["#ffe9c9", "#0b1d16", 0.55]} />
+      <directionalLight position={[3, 6, 4]} intensity={1.3} color="#ffe2b8" />
+      <pointLight position={[0, 1.1, 0]} intensity={6} distance={4.5} color="#ff9a45" />
+      <Environment resolution={128} frames={1}>
+        <Lightformer form="ring" intensity={3} color="#ffcf8a" position={[0, 5, -3]} scale={4} />
+        <Lightformer form="rect" intensity={2} color="#ff5a5a" position={[-5, 2, 0]} rotation-y={Math.PI / 2} scale={[6, 2, 1]} />
+        <Lightformer form="rect" intensity={1.5} color="#9fd0ff" position={[5, 3, 2]} rotation-y={-Math.PI / 2} scale={[6, 2, 1]} />
+      </Environment>
+
+      <Tree mode={mode} motion={motion} />
+      <Atmosphere motion={motion} />
+
+      {mode === "hero" ? <HeroRig motion={motion} /> : <ExploreRig motion={motion} />}
+
+      {tier === "high" && (
+        <EffectComposer multisampling={4}>
+          <Bloom mipmapBlur luminanceThreshold={0.85} luminanceSmoothing={0.25} intensity={1.15} radius={0.78} />
+          <Vignette offset={0.22} darkness={0.75} />
+          <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+        </EffectComposer>
+      )}
+    </Canvas>
+  );
+}
+
+/** Landing: camera glides along a spline keyed to page scroll; pointer adds parallax. */
+function HeroRig({ motion }: { motion: boolean }) {
+  const { camera, size, invalidate } = useThree();
+  const path = useMemo(
+    () => ({
+      pos: new THREE.CatmullRomCurve3(
+        [
+          [0, 1.9, 7.6],
+          [2.5, 1.25, 3.4],
+          [-3.1, 2.3, 3.9],
+          [0.7, 3.5, 2.4],
+          [0, 2.3, 9.5],
+        ].map((v) => new THREE.Vector3(...v)),
+      ),
+      look: new THREE.CatmullRomCurve3(
+        [
+          [0, 1.55, 0],
+          [0, 1.25, 0],
+          [0, 1.6, 0],
+          [0, 3.05, 0],
+          [0, 1.6, 0],
+        ].map((v) => new THREE.Vector3(...v)),
+      ),
+    }),
+    [],
+  );
+  const look = useRef(new THREE.Vector3(0, 3, 0));
+  const tmp = useMemo(() => new THREE.Vector3(), []);
+  const lookAt = useMemo(() => new THREE.Vector3(), []);
+
+  // frame the tree beside the copy: right on wide screens, higher on portrait
+  useEffect(() => {
+    const cam = camera as THREE.PerspectiveCamera;
+    const { width: w, height: h } = size;
+    if (w / h > 1.15) cam.setViewOffset(w, h, -w * 0.17, 0, w, h);
+    else if (w / h < 0.8) cam.setViewOffset(w, h, 0, h * 0.2, w, h);
+    else cam.clearViewOffset();
+    return () => cam.clearViewOffset();
+  }, [camera, size]);
+
+  useEffect(() => {
+    if (motion) return;
+    const onScroll = () => invalidate();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [motion, invalidate]);
+
+  useFrame((state, dt) => {
+    const p = scrollProgress();
+    const k = motion ? 1 - Math.exp(-dt * 2.6) : 1;
+    path.look.getPoint(p, lookAt);
+    path.pos.getPoint(p, tmp);
+    // portrait: pull back so the whole tree fits above the copy
+    if (size.width / size.height < 0.8) tmp.sub(lookAt).multiplyScalar(1.4).add(lookAt);
+    if (motion) {
+      tmp.x += state.pointer.x * 0.35;
+      tmp.y += state.pointer.y * 0.2;
+    }
+    camera.position.lerp(tmp, k);
+    look.current.lerp(lookAt, k);
+    camera.lookAt(look.current);
+  });
+  return null;
+}
+
+const HOME = { pos: new THREE.Vector3(0, 1.95, 6.6), target: new THREE.Vector3(0, 1.45, 0) };
+
+/** Event viewer: damped orbit, bounded zoom, no ground penetration, fly-to on reset/focus requests. */
+function ExploreRig({ motion }: { motion: boolean }) {
+  const controls = useRef<React.ComponentRef<typeof OrbitControls>>(null);
+  const cam = useViewer((s) => s.cam);
+  const fly = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 } | null>({ pos: HOME.pos.clone(), target: HOME.target.clone() });
+  const { camera, invalidate } = useThree();
+
+  useEffect(() => {
+    if (!cam) return;
+    if (cam.kind === "reset") fly.current = { pos: HOME.pos.clone(), target: HOME.target.clone() };
+    else {
+      const a = anchorByKey.get(cam.anchorKey);
+      if (!a) return;
+      const target = new THREE.Vector3(...a.position);
+      const n = new THREE.Vector3(...a.normal).setY(0).normalize();
+      fly.current = { target, pos: target.clone().addScaledVector(n, 1.35).add(new THREE.Vector3(0, 0.25, 0)) };
+    }
+    if (controls.current) controls.current.autoRotate = false;
+    invalidate();
+  }, [cam, invalidate]);
+
+  useFrame((_, dt) => {
+    const c = controls.current;
+    const f = fly.current;
+    if (!c || !f) return;
+    const k = motion ? 1 - Math.exp(-dt * 3.2) : 1;
+    camera.position.lerp(f.pos, k);
+    c.target.lerp(f.target, k);
+    c.update();
+    if (camera.position.distanceTo(f.pos) < 0.01 && c.target.distanceTo(f.target) < 0.01) fly.current = null;
+    else invalidate();
+  });
+
+  return (
+    <OrbitControls
+      ref={controls}
+      makeDefault
+      enablePan={false}
+      enableDamping
+      dampingFactor={0.07}
+      rotateSpeed={0.55}
+      zoomSpeed={0.7}
+      minDistance={1.4}
+      maxDistance={10}
+      minPolarAngle={0.12 * Math.PI}
+      maxPolarAngle={0.5 * Math.PI - 0.04}
+      autoRotate={motion}
+      autoRotateSpeed={0.35}
+      onStart={() => {
+        fly.current = null;
+        if (controls.current) controls.current.autoRotate = false;
+      }}
+    />
+  );
+}

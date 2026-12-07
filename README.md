@@ -1,36 +1,40 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# TreeVerse
 
-## Getting Started
+Interactive office Christmas tree. Spec: [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md). Decisions: [`docs/decisions/`](docs/decisions/).
 
-First, run the development server:
+**Status: Phase 0.** Cinematic landing + 3D viewer of a *procedural placeholder tree* (not the scanned tree). No accounts, database or persistence yet; nothing user-generated is stored.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## Run
+
+Requires Node 24 and pnpm (`npm i -g pnpm`).
+
+```sh
+pnpm install
+pnpm dev            # http://localhost:3000  ·  viewer at /e/demo
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Check
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```sh
+pnpm lint && pnpm typecheck && pnpm test && pnpm build
+pnpm exec playwright install chromium   # once
+pnpm e2e            # runs against `pnpm start` on :3200, needs a prior build
+node scripts/shots.mjs http://localhost:3000 ./shots   # desktop + mobile screenshots for visual review
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Layout
 
-## Learn More
+| Path | What |
+|---|---|
+| `app/` | routes: `/` landing, `/e/[slug]` viewer |
+| `components/landing.tsx` | scroll story (Lenis smooth scroll, word reveals, chapters drive the 3D camera) |
+| `components/experience.tsx` | viewer UI: dock, display settings, branch card, accessible branch list |
+| `components/stage.tsx` | CSS poster (paints before JS) + lazy WebGL stage, WebGL/context-loss fallback |
+| `features/tree/geometry.ts` | deterministic tree, garland, baubles, anchor manifest (pure, tested) |
+| `features/tree/{Scene,Tree,shaders}.tsx` | R3F scene, camera rigs, GLSL |
+| `stores/viewer.ts` | local view state; display prefs persisted to localStorage (non-sensitive only) |
+| `tests/unit`, `tests/e2e` | Vitest, Playwright |
 
-To learn more about Next.js, take a look at the following resources:
+## Next: Phase 1
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Needs either Docker (local `supabase start`) or a hosted Supabase dev project. See spec §15.

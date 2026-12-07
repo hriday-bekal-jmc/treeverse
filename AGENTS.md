@@ -15,3 +15,11 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## TreeVerse rules
+
+- `docs/REQUIREMENTS.md` is the source of truth; record deviations in `docs/decisions/`.
+- Build phases in order (spec §17). No fake backend, no localStorage standing in for durable state, no dead controls.
+- Keep demo content visibly labelled. Never claim a test/deploy ran unless it did.
+- Run `pnpm lint && pnpm typecheck && pnpm test && pnpm build` (and `pnpm e2e`) before committing.
+- In R3F, create `ShaderMaterial`s imperatively (`useShader`); JSX `uniforms` props are copied, not shared.
