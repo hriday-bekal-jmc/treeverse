@@ -32,6 +32,8 @@ export type Foliage = {
   sizes: Float32Array;
   tips: Float32Array;
   count: number;
+  /** top-of-branch points where cotton snow can settle (x,y,z per site) */
+  sites: Float32Array;
 };
 
 /** Branch-structured point cloud: tiers of drooping fronds plus a dark inner fill for density. */
@@ -41,6 +43,7 @@ export function buildFoliage(seed = 7, density = 1): Foliage {
   const col: number[] = [];
   const size: number[] = [];
   const tip: number[] = [];
+  const sites: number[] = [];
   const push = (x: number, y: number, z: number, s: number, c: [number, number, number], sz: number) => {
     pos.push(x, y, z);
     col.push(...c);
@@ -62,6 +65,8 @@ export function buildFoliage(seed = 7, density = 1): Foliage {
       const pts = Math.round((60 + len * 170) * density);
       const ca = Math.cos(a);
       const sa = Math.sin(a);
+      const st = 0.5 + 0.4 * ((b * 0.618034 + i * 0.3) % 1); // no rng: keeps the needle cloud unchanged
+      sites.push(ca * st * len, y + 0.12 * st * len - droop * st * st + 0.035, sa * st * len);
       for (let k = 0; k < pts; k++) {
         const s = Math.pow(r(), 0.8);
         const radial = s * len;
@@ -72,13 +77,13 @@ export function buildFoliage(seed = 7, density = 1): Foliage {
         const v = 0.78 + 0.4 * r();
         let c: [number, number, number];
         if (s > 0.72 && r() < 0.03) {
-          c = [0.62 * v, 0.66 * v, 0.6 * v]; // frost tip
+          c = [0.6 * v, 0.68 * v, 0.76 * v]; // frost tip
         } else {
           const hue = r() * 0.04;
           c = [
             (0.008 + 0.07 * s * s) * v,
             (0.045 + 0.2 * s) * v,
-            (0.022 + hue + 0.07 * s) * v,
+            (0.03 + hue + 0.09 * s) * v, // slightly cool evergreen
           ];
         }
         push(x, yy, z, s, c, (0.015 + 0.012 * r()) * (1.15 - 0.3 * s));
@@ -102,6 +107,7 @@ export function buildFoliage(seed = 7, density = 1): Foliage {
     sizes: new Float32Array(size),
     tips: new Float32Array(tip),
     count: size.length,
+    sites: new Float32Array(sites),
   };
 }
 
@@ -214,3 +220,57 @@ function normalize(v: [number, number, number]): [number, number, number] {
   return [v[0] / l, v[1] / l, v[2] / l];
 }
 const round = (n: number) => Math.round(n * 1e4) / 1e4;
+
+/**
+ * Cotton-snow puffs on branch tops. `order` (0..1, shuffled) lets a single uniform reveal more snow
+ * as Advent goes on without rebuilding buffers.
+ */
+export function buildSnowTufts(sites: Float32Array, seed = 31) {
+  const r = rng(seed);
+  const n = sites.length / 3;
+  const ranks = Array.from({ length: n }, (_, i) => i).sort(() => r() - 0.5);
+  const pos: number[] = [];
+  const order: number[] = [];
+  const size: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const [sx, sy, sz] = [sites[i * 3], sites[i * 3 + 1], sites[i * 3 + 2]];
+    const rad = 0.035 + r() * 0.05;
+    const pts = 10 + Math.floor(r() * 14);
+    for (let k = 0; k < pts; k++) {
+      const a = r() * Math.PI * 2;
+      const d = Math.sqrt(r()) * rad;
+      pos.push(sx + Math.cos(a) * d, sy + r() * rad * 0.7, sz + Math.sin(a) * d);
+      order.push(ranks[i] / n);
+      size.push(0.022 + r() * 0.026);
+    }
+  }
+  return { positions: new Float32Array(pos), order: new Float32Array(order), sizes: new Float32Array(size), count: size.length };
+}
+
+export type ChainLink = { position: [number, number, number]; tangent: [number, number, number]; twist: number };
+
+/** White paper-chain garland: scalloped spiral, one link every ~5 cm, alternating 90° twist. */
+export function buildChain(turns = 3.2, spacing = 0.05): ChainLink[] {
+  const y0 = TREE.foliageBase + 0.25;
+  const y1 = TREE.height - 0.55;
+  const at = (t: number): [number, number, number] => {
+    const a = t * turns * Math.PI * 2 + 0.8;
+    const y = y0 + t * (y1 - y0) - 0.09 * Math.abs(Math.sin(a * 1.5)); // swags between "pins"
+    const rr = radiusAt(y) * 1.0 + 0.05;
+    return [Math.cos(a) * rr, y, Math.sin(a) * rr];
+  };
+  // resample the curve by arc length
+  const dense = Array.from({ length: 4000 }, (_, i) => at(i / 3999));
+  const links: ChainLink[] = [];
+  let acc = 0;
+  for (let i = 1; i < dense.length; i++) {
+    const [a, b] = [dense[i - 1], dense[i]];
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    acc += d;
+    if (acc >= spacing) {
+      acc = 0;
+      links.push({ position: b, tangent: normalize([b[0] - a[0], b[1] - a[1], b[2] - a[2]]), twist: (links.length % 2) * (Math.PI / 2) });
+    }
+  }
+  return links;
+}

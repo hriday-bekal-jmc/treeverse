@@ -25,3 +25,18 @@ test("unknown event renders not-found (streamed, so HTTP status stays 200)", asy
   await expect(page.getByText("This page could not be found.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Branch list" })).toHaveCount(0);
 });
+
+test("snow globe toggle reveals shake; wish preview counts locally", async ({ page }) => {
+  await page.goto("/e/demo");
+  await page.getByRole("button", { name: "Display settings" }).click();
+  await page.getByRole("switch", { name: "Snow globe" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Shake the snow globe" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Play the finale" })).toBeVisible();
+
+  await page.goto("/");
+  const box = page.getByLabel("Try it · preview only");
+  await box.fill("Snow for everyone");
+  await expect(page.getByText("17/240")).toBeVisible();
+  await expect(page.getByRole("img", { name: "Your wish as a snowflake" })).toBeVisible();
+});

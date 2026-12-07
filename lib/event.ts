@@ -2,6 +2,7 @@
 export const demoEvent = {
   slug: "demo",
   title: "TreeVerse",
+  team: { en: "Team Snowflake", ja: "チーム・スノーフレーク" },
   subtitle: "Office Christmas",
   timezone: "Asia/Tokyo",
   isDemo: true,
@@ -24,3 +25,13 @@ export function daysUntilChristmas(now: Date, timeZone: string) {
   if (target < today) target = Date.UTC(y + 1, 11, 25);
   return Math.round((target - today) / 86_400_000);
 }
+
+/** Advent day in the event zone: 0 before December, 1–25 through December, 25 after (holiday season). */
+export function adventDay(now: Date, timeZone: string) {
+  const { m, d } = zonedDate(now, timeZone);
+  if (m === 12) return Math.min(d, 25);
+  return m === 1 ? 25 : 0;
+}
+
+/** Cosmetic only: how much cotton snow has settled on the tree (0.3 on day 0 → 1 on day 25). */
+export const snowCoverage = (day: number) => 0.3 + 0.7 * (Math.min(Math.max(day, 0), 25) / 25);

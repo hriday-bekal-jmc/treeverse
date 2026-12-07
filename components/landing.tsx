@@ -5,6 +5,8 @@ import Lenis from "lenis";
 import { useEffect, useState, type ReactNode } from "react";
 import { motion, useMotionValue, useReducedMotion, useScroll, useSpring, useTransform } from "motion/react";
 import { Stage, Wordmark } from "./stage";
+import { Flake } from "./flake";
+import { seedFromText } from "@/features/tree/snowflake";
 import { daysUntilChristmas, demoEvent, zonedDate } from "@/lib/event";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
@@ -25,11 +27,12 @@ export default function Landing() {
       <Rail />
       <main className="relative z-10">
         <Hero />
-        <Chapter id="wish" n="01" title="Hang a *wish*">
+        <Chapter id="wish" n="01" title="Every wish is a *snowflake*">
           <p>
-            Pick an ornament, choose a branch, write up to 240 characters. Once approved, it lights up on every screen in
-            the room — live, no refresh.
+            No two alike. Your words are folded and cut into a paper snowflake only they could make, then hung on a branch
+            — live on every screen in the room.
           </p>
+          <WishFlake />
           <WishCards />
         </Chapter>
         <Chapter id="doors" n="02" title="Twenty-five *doors*">
@@ -39,10 +42,10 @@ export default function Landing() {
           </p>
           <Doors />
         </Chapter>
-        <Chapter id="star" n="03" title="The star is *missing*" accent>
+        <Chapter id="star" n="03" title="The snowflake is *missing*" accent>
           <p>
-            Somewhere between the first door and the last, the star went dark. Five clues. One deduction. On the 25th,
-            the culprit is revealed — and the light comes back.
+            Somewhere between the first door and the last, the great snowflake vanished from the top of the tree. Five
+            clues. One deduction. On the 25th the culprit is revealed — and a wave of frost brings it home.
           </p>
         </Chapter>
         <Finale />
@@ -53,19 +56,19 @@ export default function Landing() {
 
 function TopBar() {
   return (
-    <header className="fixed inset-x-0 top-0 z-30 flex items-center justify-between px-5 py-4 sm:px-8 sm:py-6">
+    <header className="fixed inset-x-0 top-0 z-30 flex items-center justify-between bg-gradient-to-b from-night/85 via-night/40 to-transparent px-5 pb-8 pt-4 sm:px-8 sm:pt-6">
       <Link href="/" aria-label="TreeVerse home">
         <Wordmark />
       </Link>
       <div className="flex items-center gap-3">
         {demoEvent.isDemo && (
-          <span className="hidden rounded-full border border-cream/15 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.2em] text-cream-dim sm:inline">
+          <span className="hidden rounded-full border border-snow/15 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.2em] text-snow-dim sm:inline">
             Demo tree
           </span>
         )}
         <Link
           href={`/e/${demoEvent.slug}`}
-          className="glass inline-flex h-11 items-center rounded-full px-5 text-sm font-medium transition-colors hover:bg-cream/10"
+          className="glass inline-flex h-11 items-center rounded-full px-5 text-sm font-medium transition-colors hover:bg-snow/10"
         >
           Enter
         </Link>
@@ -74,17 +77,17 @@ function TopBar() {
   );
 }
 
-const CHAPTERS = ["Intro", "Wish", "Doors", "Star", "Join"];
+const CHAPTERS = ["Intro", "Wish", "Doors", "Flake", "Join"];
 
 function Rail() {
   const { scrollYProgress } = useScroll();
   const fill = useSpring(scrollYProgress, { stiffness: 120, damping: 30 });
   return (
     <nav aria-label="Chapters" className="fixed right-6 top-1/2 z-30 hidden -translate-y-1/2 lg:block">
-      <div className="relative h-56 w-px bg-cream/15">
-        <motion.div style={{ scaleY: fill }} className="absolute inset-0 origin-top bg-gradient-to-b from-gold to-amber" />
+      <div className="relative h-56 w-px bg-snow/15">
+        <motion.div style={{ scaleY: fill }} className="absolute inset-0 origin-top bg-gradient-to-b from-gold to-gold" />
       </div>
-      <ol className="absolute -left-16 top-0 flex h-56 flex-col justify-between text-right font-mono text-[10px] uppercase tracking-[0.2em] text-cream-dim/70">
+      <ol className="absolute -left-16 top-0 flex h-56 flex-col justify-between text-right font-mono text-[10px] uppercase tracking-[0.2em] text-snow-dim/70">
         {CHAPTERS.map((c) => (
           <li key={c}>{c}</li>
         ))}
@@ -175,11 +178,11 @@ function PrimaryCTA({ children }: { children: ReactNode }) {
     <Magnetic>
       <Link
         href={`/e/${demoEvent.slug}`}
-        className="group relative inline-flex h-14 items-center gap-3 overflow-hidden rounded-full bg-cream pl-7 pr-2 text-[15px] font-medium text-night shadow-[0_0_60px_-10px_rgb(255_179_71/0.7)]"
+        className="group relative inline-flex h-14 items-center gap-3 overflow-hidden rounded-full bg-snow pl-7 pr-2 text-[15px] font-medium text-night shadow-[0_0_60px_-10px_rgb(191_224_255/0.7)]"
       >
         <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/70 to-transparent transition-transform duration-1000 ease-out group-hover:translate-x-full" />
         <span className="relative">{children}</span>
-        <span className="relative grid size-10 place-items-center rounded-full bg-night text-cream transition-transform duration-500 ease-out group-hover:rotate-[-45deg]">
+        <span className="relative grid size-10 place-items-center rounded-full bg-night text-snow transition-transform duration-500 ease-out group-hover:rotate-[-45deg]">
           →
         </span>
       </Link>
@@ -209,11 +212,13 @@ function Hero() {
       className="flex min-h-svh flex-col justify-end px-5 pb-[max(2.5rem,env(safe-area-inset-bottom))] sm:px-8 md:justify-center md:pb-0 lg:px-16"
     >
       <div className="max-w-[44rem] rounded-3xl bg-gradient-to-t from-night/80 to-transparent pt-24 md:bg-none md:pt-0">
-        <FadeUp className="mb-6 flex flex-wrap items-center gap-3 font-mono text-[11px] uppercase tracking-[0.24em] text-cream-dim">
-          <span>{demoEvent.subtitle} · Advent edition</span>
+        <FadeUp className="mb-6 flex flex-wrap items-center gap-3 font-mono text-[11px] uppercase tracking-[0.24em] text-snow-dim">
+          <span>
+            {demoEvent.team.en} · <span lang="ja">{demoEvent.team.ja}</span>
+          </span>
           {nights !== null && (
-            <span className="inline-flex items-center gap-2 rounded-full border border-amber/30 bg-amber/10 px-3 py-1 text-amber">
-              <span className="size-1.5 animate-pulse rounded-full bg-amber" />
+            <span className="inline-flex items-center gap-2 rounded-full border border-gold/30 bg-gold/10 px-3 py-1 text-gold">
+              <span className="size-1.5 animate-pulse rounded-full bg-gold" />
               {nights === 0 ? "Merry Christmas" : `${nights} night${nights === 1 ? "" : "s"} to go`}
             </span>
           )}
@@ -224,13 +229,13 @@ function Hero() {
           className="font-display text-[clamp(2.9rem,8.2vw,6.4rem)] leading-[0.94] tracking-[-0.025em] text-glow"
           delay={0.2}
         />
-        <FadeUp delay={0.9} className="mt-7 max-w-md text-[15px] leading-relaxed text-cream-dim sm:text-base">
+        <FadeUp delay={0.9} className="mt-7 max-w-md text-[15px] leading-relaxed text-snow-dim sm:text-base">
           Scan the code beside the real tree, step inside its digital twin, and leave something that glows for the whole
           office.
         </FadeUp>
         <FadeUp delay={1.1} className="mt-9 flex flex-wrap items-center gap-5">
           <PrimaryCTA>Step inside</PrimaryCTA>
-          <a href="#wish" className="group inline-flex h-11 items-center gap-2 text-sm text-cream-dim hover:text-cream">
+          <a href="#wish" className="group inline-flex h-11 items-center gap-2 text-sm text-snow-dim hover:text-snow">
             How it works
             <span className="inline-block transition-transform duration-500 group-hover:translate-y-1">↓</span>
           </a>
@@ -244,12 +249,12 @@ function Chapter({ id, n, title, accent, children }: { id: string; n: string; ti
   return (
     <section id={id} className="flex min-h-[115svh] items-end px-5 pb-16 sm:px-8 md:items-center md:pb-0 lg:px-16">
       <div className="w-full max-w-xl rounded-[2rem] bg-gradient-to-t from-night via-night/90 to-transparent pt-20 md:bg-none md:pt-0">
-        <FadeUp className="mb-5 flex items-center gap-4 font-mono text-[11px] uppercase tracking-[0.3em] text-cream-dim">
-          <span className={accent ? "text-cranberry" : "text-amber"}>{n}</span>
-          <span className="h-px w-12 bg-cream/20" />
+        <FadeUp className="mb-5 flex items-center gap-4 font-mono text-[11px] uppercase tracking-[0.3em] text-snow-dim">
+          <span className={accent ? "text-frost" : "text-gold"}>{n}</span>
+          <span className="h-px w-12 bg-snow/20" />
         </FadeUp>
         <Reveal text={title} className="font-display text-[clamp(2.4rem,6vw,4.6rem)] leading-[0.98] tracking-[-0.02em]" />
-        <FadeUp delay={0.25} className="mt-6 space-y-8 text-[15px] leading-relaxed text-cream-dim sm:text-base">
+        <FadeUp delay={0.25} className="mt-6 space-y-8 text-[15px] leading-relaxed text-snow-dim sm:text-base">
           {children}
         </FadeUp>
       </div>
@@ -266,7 +271,7 @@ const SAMPLE_WISHES = [
 function WishCards() {
   const reduce = useReducedMotion();
   return (
-    <div className="flex flex-wrap gap-3">
+    <div className="hidden flex-wrap gap-3 sm:flex">
       {SAMPLE_WISHES.map((w, i) => (
         <motion.figure
           key={w.text}
@@ -280,11 +285,54 @@ function WishCards() {
             animate={reduce ? undefined : { y: [0, -4, 0] }}
             transition={{ duration: 4 + i, repeat: Infinity, ease: "easeInOut" }}
           >
-            <blockquote className="font-display text-lg leading-snug text-cream">“{w.text}”</blockquote>
-            <figcaption className="mt-2 font-mono text-[10px] uppercase tracking-[0.2em] text-cream-dim/70">{w.who}</figcaption>
+            <Flake seed={seedFromText(w.text)} className="mb-2 size-7 text-ice/80" />
+            <blockquote className="font-display text-lg leading-snug text-snow">“{w.text}”</blockquote>
+            <figcaption className="mt-2 font-mono text-[10px] uppercase tracking-[0.2em] text-snow-dim/70">{w.who}</figcaption>
           </motion.div>
         </motion.figure>
       ))}
+    </div>
+  );
+}
+
+const WISH_MAX = 240;
+
+/** Live preview: type a wish, watch its snowflake cut itself. Nothing is saved or sent. */
+function WishFlake() {
+  const [text, setText] = useState("");
+  const [seedText, setSeedText] = useState("A white Christmas for everyone");
+  useEffect(() => {
+    if (!text.trim()) return;
+    const t = setTimeout(() => setSeedText(text.trim()), 280);
+    return () => clearTimeout(t);
+  }, [text]);
+  const seed = seedFromText(seedText);
+  return (
+    <div className="glass flex items-center gap-5 rounded-3xl p-4 sm:p-5">
+      <div className="relative grid size-28 shrink-0 place-items-center sm:size-32">
+        <div className="absolute inset-2 rounded-full bg-[radial-gradient(closest-side,rgb(191_224_255/0.28),transparent)]" />
+        <Flake key={seed} seed={seed} draw className="relative size-full text-snow drop-shadow-[0_0_12px_rgb(191_224_255/0.7)]" title="Your wish as a snowflake" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <label htmlFor="wish-try" className="font-mono text-[10px] uppercase tracking-[0.22em] text-gold">
+          Try it · preview only
+        </label>
+        <textarea
+          id="wish-try"
+          rows={2}
+          maxLength={WISH_MAX}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="Type a wish…"
+          className="mt-2 w-full resize-none rounded-xl border border-snow/15 bg-night/40 px-3 py-2 text-[15px] text-snow placeholder:text-snow-dim/60 focus:border-ice/60 focus:outline-none"
+        />
+        <p className="mt-1 flex justify-between text-[11px] text-snow-dim/70">
+          <span>Not saved. Hanging it needs sign-in.</span>
+          <span className="font-mono">
+            {text.length}/{WISH_MAX}
+          </span>
+        </p>
+      </div>
     </div>
   );
 }
@@ -309,10 +357,10 @@ function Doors() {
             transition={{ duration: 0.9, ease: EASE, delay: 0.2 + ((d - 1) % 5) * 0.06 + Math.floor((d - 1) / 5) * 0.06 }}
             className={`relative grid aspect-square place-items-center rounded-xl border font-display text-xl ${
               d === today
-                ? "border-amber/70 bg-amber/15 text-amber shadow-[0_0_30px_-4px_rgb(255_179_71/0.6)]"
+                ? "border-gold/70 bg-gold/15 text-gold shadow-[0_0_30px_-4px_rgb(191_224_255/0.6)]"
                 : open
-                  ? "border-cream/20 bg-cream/[0.06] text-cream"
-                  : "border-cream/10 text-cream-dim/50"
+                  ? "border-snow/20 bg-snow/[0.06] text-snow"
+                  : "border-snow/10 text-snow-dim/50"
             }`}
           >
             {d}
@@ -328,17 +376,17 @@ function Finale() {
   return (
     <section className="flex min-h-[120svh] flex-col items-center justify-end px-5 pb-[max(3rem,env(safe-area-inset-bottom))] text-center">
       <Reveal
-        text="Leave a little *light.*"
+        text="Let it *snow.*"
         className="font-display text-[clamp(3rem,10vw,8rem)] leading-[0.9] tracking-[-0.03em] text-glow"
       />
-      <FadeUp delay={0.3} className="mt-6 max-w-md text-cream-dim [text-shadow:0_2px_18px_rgb(3_9_7/0.95)]">
-        The tree is waiting. It takes less than a minute to hang your first wish.
+      <FadeUp delay={0.3} className="mt-6 max-w-md text-snow-dim [text-shadow:0_2px_18px_rgb(3_9_7/0.95)]">
+        The tree is waiting, and it gets snowier every day until Christmas. Your first snowflake takes less than a minute.
       </FadeUp>
       <FadeUp delay={0.45} className="mt-10">
         <PrimaryCTA>Step inside the tree</PrimaryCTA>
       </FadeUp>
-      <footer className="mt-24 font-mono text-[10px] uppercase leading-relaxed tracking-[0.2em] text-cream-dim/60">
-        TreeVerse · demo build · procedural placeholder, not the scanned tree
+      <footer className="mt-24 font-mono text-[10px] uppercase leading-relaxed tracking-[0.2em] text-snow-dim/60">
+        TreeVerse · Team Snowflake · demo build · procedural placeholder, not the scanned tree
       </footer>
     </section>
   );

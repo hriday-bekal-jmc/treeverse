@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-export type LightMode = "warm" | "festive" | "frost";
+export type LightMode = "frost" | "gold" | "aurora";
 export type Quality = "auto" | "high" | "low";
 export type CamRequest = { id: number; kind: "reset" } | { id: number; kind: "focus"; anchorKey: string };
 
@@ -10,14 +10,18 @@ type Viewer = {
   snow: boolean;
   lights: LightMode;
   quality: Quality;
+  globe: boolean;
   // ephemeral
   tier: "high" | "low";
   showAnchors: boolean;
-  listOpen: boolean;
   selected: string | null;
   cam: CamRequest | null;
   ready: boolean;
   contextLost: boolean;
+  /** performance.now() of the last shake (snow globe swirl) */
+  shakeAt: number;
+  /** performance.now() when the finale started, or null */
+  finaleAt: number | null;
   set: (p: Partial<Omit<Viewer, "set" | "request">>) => void;
   request: (r: { kind: "reset" } | { kind: "focus"; anchorKey: string }) => void;
 };
@@ -26,21 +30,23 @@ export const useViewer = create<Viewer>()(
   persist(
     (set, get) => ({
       snow: true,
-      lights: "warm",
+      lights: "frost",
       quality: "auto",
+      globe: false,
       tier: "high",
       showAnchors: false,
-      listOpen: false,
       selected: null,
       cam: null,
       ready: false,
       contextLost: false,
+      shakeAt: -1e9,
+      finaleAt: null,
       set: (p) => set(p),
       request: (r) => set({ cam: { ...r, id: (get().cam?.id ?? 0) + 1 } as CamRequest }),
     }),
     {
-      name: "tv:view",
-      partialize: (s) => ({ snow: s.snow, lights: s.lights, quality: s.quality }),
+      name: "tv:view:v2", // v1 had warm/festive light modes
+      partialize: (s) => ({ snow: s.snow, lights: s.lights, quality: s.quality, globe: s.globe }),
     },
   ),
 );

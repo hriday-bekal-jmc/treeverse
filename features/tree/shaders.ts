@@ -10,9 +10,9 @@ export const foliage = {
   vertex: /* glsl */ `
     attribute float aSize;
     attribute float aTip;
-    uniform float uTime, uScale, uSway;
+    uniform float uTime, uScale, uSway, uFrost;
     varying vec3 vColor;
-    varying float vShade, vWarm;
+    varying float vShade, vWarm, vFrost, vCrest;
     void main() {
       vec3 p = position;
       float sw = sin(uTime * 0.8 + p.y * 2.3 + p.x * 1.7) * 0.014 * aTip * uSway;
@@ -26,16 +26,22 @@ export const foliage = {
       vShade = 0.3 + 0.85 * lam + 0.18 * rim * aTip;
       vWarm = (1.0 - aTip) * 0.9;
       vColor = color;
+      // finale: a frost line sweeps top -> bottom, crystallising tips; its crest glows
+      float line = mix(3.5, 0.1, uFrost);
+      vFrost = smoothstep(line - 0.3, line + 0.3, position.y) * (0.25 + 0.75 * aTip) * step(0.001, uFrost);
+      vCrest = exp(-abs(position.y - line) * 9.0) * step(0.001, uFrost) * (1.0 - smoothstep(0.85, 1.0, uFrost)) * aTip;
     }`,
   fragment: /* glsl */ `
     varying vec3 vColor;
-    varying float vShade, vWarm;
+    varying float vShade, vWarm, vFrost, vCrest;
     void main() {
       vec2 c = gl_PointCoord - 0.5;
       float d = length(c);
       if (d > 0.5) discard;
       float sph = sqrt(1.0 - 4.0 * d * d); // shade each needle cluster like a tiny sphere
-      vec3 col = vColor * vShade * (0.45 + 0.75 * sph) + vec3(1.0, 0.5, 0.18) * vWarm * 0.03;
+      vec3 col = vColor * vShade * (0.45 + 0.75 * sph) + vec3(0.55, 0.7, 1.0) * vWarm * 0.03;
+      col = mix(col, vec3(0.72, 0.86, 1.0) * (0.45 + 0.6 * sph) * vShade, vFrost * 0.7);
+      col += vec3(0.7, 0.9, 1.4) * vCrest * 1.6;
       gl_FragColor = vec4(col, 1.0);
       ${finish}
     }`,
@@ -181,5 +187,102 @@ export const halo = {
       float rays = pow(abs(cos(ang * 4.0 + uTime * 0.15)), 24.0) * smoothstep(0.5, 0.05, d) * 0.5;
       float g = exp(-d * d * 30.0) + exp(-d * 9.0) * 0.25 + rays;
       gl_FragColor = vec4(uColor * g * uPower, 1.0);
+    }`,
+};
+
+export const tufts = {
+  vertex: /* glsl */ `
+    attribute float aOrder;
+    attribute float aSize;
+    uniform float uCoverage, uScale;
+    varying float vShade;
+    void main() {
+      float grow = clamp((uCoverage - aOrder) * 25.0, 0.0, 1.0);
+      if (grow <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_Position = projectionMatrix * mv;
+      gl_PointSize = max(1.5, aSize * grow * uScale / -mv.z);
+      vec3 n = normalize((modelMatrix * vec4(position.x, 1.2, position.z, 0.0)).xyz);
+      vShade = clamp(dot(n, normalize(vec3(0.3, 0.9, 0.4))), 0.0, 1.0);
+    }`,
+  fragment: /* glsl */ `
+    varying float vShade;
+    void main() {
+      vec2 c = gl_PointCoord - 0.5;
+      float d = length(c);
+      if (d > 0.5) discard;
+      float sph = sqrt(1.0 - 4.0 * d * d);
+      vec3 col = mix(vec3(0.36, 0.46, 0.64), vec3(0.97), vShade) * (0.5 + 0.48 * sph);
+      gl_FragColor = vec4(col, 1.0);
+      ${finish}
+    }`,
+};
+
+export const glass = {
+  vertex: /* glsl */ `
+    varying vec3 vN, vV;
+    void main() {
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vN = normalize(mat3(modelMatrix) * normal);
+      vV = normalize(cameraPosition - wp.xyz);
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }`,
+  fragment: /* glsl */ `
+    varying vec3 vN, vV;
+    void main() {
+      float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 3.0);
+      // fake window reflection streak
+      float streak = smoothstep(0.55, 0.75, vN.y) * smoothstep(0.1, 0.5, -vN.x) * 0.5;
+      vec3 col = vec3(0.78, 0.9, 1.0) * (f * 0.9 + streak);
+      gl_FragColor = vec4(col, clamp(f * 0.65 + streak * 0.5 + 0.02, 0.0, 1.0));
+    }`,
+};
+
+export const globeSnow = {
+  vertex: /* glsl */ `
+    attribute float aRand;
+    uniform float uTime, uScale, uAngle, uLift, uRadius;
+    uniform vec3 uCenter;
+    varying float vA;
+    void main() {
+      vec3 p = position;
+      float ang = uAngle * (0.5 + aRand);
+      float c = cos(ang), s = sin(ang);
+      p.xz = mat2(c, -s, s, c) * p.xz;
+      float h = uRadius * 0.85;
+      p.y = mod(p.y + h - uTime * (0.04 + aRand * 0.07) + uLift * (0.4 + aRand), 2.0 * h) - h;
+      vec3 w = uCenter + p;
+      vA = (1.0 - smoothstep(uRadius * 0.86, uRadius * 0.94, length(p))) * step(0.02, w.y) * (0.5 + 0.5 * aRand);
+      vec4 mv = modelViewMatrix * vec4(w, 1.0);
+      gl_Position = projectionMatrix * mv;
+      float px = (0.016 + aRand * 0.022) * uScale / -mv.z;
+      gl_PointSize = max(px, 2.0);
+      vA *= clamp(px / 2.0, 0.0, 1.0);
+    }`,
+  fragment: snow.fragment,
+};
+
+export const sparkles = {
+  vertex: /* glsl */ `
+    attribute vec3 aDir;
+    attribute float aRand;
+    uniform float uAge, uScale;
+    uniform vec3 uOrigin;
+    varying float vA;
+    void main() {
+      float t = uAge;
+      vec3 p = uOrigin + aDir * (0.7 + aRand) * t * 1.1 + vec3(0.0, -0.55 * t * t, 0.0);
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      gl_Position = projectionMatrix * mv;
+      float px = (0.02 + aRand * 0.025) * uScale / -mv.z;
+      gl_PointSize = max(px, 3.0);
+      vA = (1.0 - smoothstep(0.2, 3.0, t)) * step(0.0, t) * clamp(px / 3.0, 0.0, 1.0);
+    }`,
+  fragment: /* glsl */ `
+    varying float vA;
+    void main() {
+      float d = length(gl_PointCoord - 0.5);
+      float g = exp(-d * d * 30.0);
+      gl_FragColor = vec4(vec3(1.0, 0.78, 0.4) * g * vA * 3.0, g * vA);
     }`,
 };

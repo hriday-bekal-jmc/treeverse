@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { TREE, buildAnchors, buildFoliage, nearestAnchor, radiusAt } from "@/features/tree/geometry";
-import { daysUntilChristmas } from "@/lib/event";
+import { adventDay, daysUntilChristmas, snowCoverage } from "@/lib/event";
+import { buildFlake, seedFromText } from "@/features/tree/snowflake";
+import { buildChain, buildSnowTufts } from "@/features/tree/geometry";
 
 describe("anchors", () => {
   const anchors = buildAnchors();
@@ -55,5 +57,44 @@ describe("daysUntilChristmas (Asia/Tokyo)", () => {
   it("is 0 on Christmas and rolls to next year after", () => {
     expect(daysUntilChristmas(new Date("2026-12-24T15:00:00Z"), tz)).toBe(0);
     expect(daysUntilChristmas(new Date("2026-12-25T15:00:00Z"), tz)).toBe(364);
+  });
+});
+
+describe("snow build-up", () => {
+  const tz = "Asia/Tokyo";
+  it("follows the Tokyo Advent day", () => {
+    expect(adventDay(new Date("2026-11-30T14:59:00Z"), tz)).toBe(0);
+    expect(adventDay(new Date("2026-11-30T15:00:00Z"), tz)).toBe(1);
+    expect(adventDay(new Date("2026-12-30T00:00:00Z"), tz)).toBe(25);
+    expect(adventDay(new Date("2027-01-05T00:00:00Z"), tz)).toBe(25);
+    expect(snowCoverage(0)).toBeCloseTo(0.3);
+    expect(snowCoverage(25)).toBe(1);
+  });
+
+  it("tufts reveal progressively by order", () => {
+    const t = buildSnowTufts(buildFoliage(7, 0.3).sites);
+    const visible = (c: number) => t.order.filter((o) => o < c).length;
+    expect(visible(0)).toBe(0);
+    expect(visible(0.5)).toBeGreaterThan(t.count * 0.3);
+    expect(visible(1.01)).toBe(t.count);
+  });
+});
+
+describe("snowflakes", () => {
+  it("are deterministic per text and differ between texts", () => {
+    const a = buildFlake(seedFromText("Hot cocoa for everyone"));
+    expect(buildFlake(seedFromText("Hot cocoa for everyone"))).toEqual(a);
+    expect(buildFlake(seedFromText("Hot cocoa for everyone!"))).not.toEqual(a);
+  });
+  it("stay inside the unit disc", () => {
+    for (let s = 0; s < 200; s++)
+      for (const g of buildFlake(s).segs)
+        for (const [x, y] of [[g.x1, g.y1], [g.x2, g.y2]]) expect(Math.hypot(x, y)).toBeLessThanOrEqual(1.0001);
+  });
+  it("paper chain links are evenly spaced", () => {
+    const links = buildChain();
+    expect(links.length).toBeGreaterThan(100);
+    const gaps = links.slice(1).map((l, i) => Math.hypot(...l.position.map((v, k) => v - links[i].position[k]) as [number, number, number]));
+    for (const g of gaps) expect(g).toBeLessThan(0.07);
   });
 });

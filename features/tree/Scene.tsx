@@ -41,19 +41,20 @@ export default function Scene({ mode }: { mode: SceneMode }) {
       }}
       aria-hidden
     >
-      <color attach="background" args={["#030907"]} />
+      <color attach="background" args={["#01040d"]} />
       <PerformanceMonitor onDecline={() => useViewer.getState().quality === "auto" && set({ tier: "low" })} />
-      <hemisphereLight args={["#ffe9c9", "#0b1d16", 0.55]} />
-      <directionalLight position={[3, 6, 4]} intensity={1.3} color="#ffe2b8" />
-      <pointLight position={[0, 1.1, 0]} intensity={6} distance={4.5} color="#ff9a45" />
+      <hemisphereLight args={["#dbe9ff", "#0a1424", 0.6]} />
+      <directionalLight position={[3, 6, 4]} intensity={1.3} color="#eef4ff" />
+      <pointLight position={[0, 1.1, 0]} intensity={4} distance={4.5} color="#cfe3ff" />
+      <pointLight position={[0, 0.25, 1.4]} intensity={1.2} distance={2.5} color="#ffd59a" />
       <Environment resolution={128} frames={1}>
-        <Lightformer form="ring" intensity={3} color="#ffcf8a" position={[0, 5, -3]} scale={4} />
-        <Lightformer form="rect" intensity={2} color="#ff5a5a" position={[-5, 2, 0]} rotation-y={Math.PI / 2} scale={[6, 2, 1]} />
-        <Lightformer form="rect" intensity={1.5} color="#9fd0ff" position={[5, 3, 2]} rotation-y={-Math.PI / 2} scale={[6, 2, 1]} />
+        <Lightformer form="ring" intensity={3} color="#eaf3ff" position={[0, 5, -3]} scale={4} />
+        <Lightformer form="rect" intensity={2} color="#ffd48a" position={[-5, 2, 0]} rotation-y={Math.PI / 2} scale={[6, 2, 1]} />
+        <Lightformer form="rect" intensity={1.8} color="#8fc3ec" position={[5, 3, 2]} rotation-y={-Math.PI / 2} scale={[6, 2, 1]} />
       </Environment>
 
       <Tree mode={mode} motion={motion} />
-      <Atmosphere motion={motion} />
+      <Atmosphere motion={motion} mode={mode} />
 
       {mode === "hero" ? <HeroRig motion={motion} /> : <ExploreRig motion={motion} />}
 
