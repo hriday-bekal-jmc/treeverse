@@ -35,6 +35,21 @@ node scripts/shots.mjs http://localhost:3000 ./shots   # desktop + mobile screen
 | `stores/viewer.ts` | local view state; display prefs persisted to localStorage (non-sensitive only) |
 | `tests/unit`, `tests/e2e` | Vitest, Playwright |
 
-## Next: Phase 1
+## Database (Phase 1 groundwork)
 
-Needs either Docker (local `supabase start`) or a hosted Supabase dev project. See spec §15.
+`supabase/migrations/` holds schema, RLS, transactional RPCs and realtime; `supabase/seed.sql` is a **dev-only** demo event
+(Team Snowflake theme, 25 Advent days, dev invite token `treeverse-dev-invite`). Design notes: [`docs/decisions/0002-database.md`](docs/decisions/0002-database.md).
+
+`pnpm test` runs the migrations + seed in PGlite (in-process Postgres 17) and checks access rules, idempotency, awards,
+Advent gating, challenges, realtime payloads and privacy deletion. It does not replace testing on Supabase itself.
+
+When Supabase is available (Docker + `npx supabase start`, or a hosted dev project):
+
+```sh
+npx supabase db reset          # LOCAL ONLY: applies migrations + seed
+npx supabase gen types typescript --local > lib/supabase/types.ts
+```
+
+Never run `db reset` or the seed against production (spec §11, §15).
+
+Anchors in the seed are generated from the 3D geometry: `node scripts/anchors-sql.mts`, paste between the `@anchors` markers.
