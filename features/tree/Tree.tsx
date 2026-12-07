@@ -156,9 +156,9 @@ function starShape(outer = 0.17, inner = 0.072) {
 }
 
 /** Star power dims through the "missing star" chapter of the landing story, then returns brighter. */
-function starPowerAt(p: number, t: number) {
+function starPowerAt(p: number) {
   if (p < 0.5) return 1;
-  if (p < 0.8) return 0.06 + 0.05 * Math.max(0, Math.sin(t * 13) * Math.sin(t * 3.1));
+  if (p < 0.8) return 0.06; // steady dark, no strobing
   return 1.5;
 }
 
@@ -186,7 +186,7 @@ function Star({ shared, mode }: { shared: Shared; mode: "hero" | "explore" }) {
   const haloMat = useShader(S.halo, haloUniforms, ADDITIVE);
   const power = useRef(1);
   useFrame((_, dt) => {
-    const target = mode === "hero" ? starPowerAt(scrollProgress(), shared.uTime.value) : 1;
+    const target = mode === "hero" ? starPowerAt(scrollProgress()) : 1;
     power.current = THREE.MathUtils.damp(power.current, target, 6, dt);
     if (mat.current) {
       mat.current.emissiveIntensity = 0.1 + 5 * power.current;

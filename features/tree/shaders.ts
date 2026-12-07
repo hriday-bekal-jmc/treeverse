@@ -23,7 +23,7 @@ export const foliage = {
       vec3 n = normalize((modelMatrix * vec4(p.x, 0.5 * length(p.xz) + 0.15, p.z, 0.0)).xyz);
       float lam = max(dot(n, normalize(vec3(0.45, 0.75, 0.55))), 0.0);
       float rim = pow(1.0 - abs(dot(n, normalize(-mv.xyz))), 3.0);
-      vShade = 0.3 + 0.85 * lam + 0.45 * rim * aTip;
+      vShade = 0.3 + 0.85 * lam + 0.18 * rim * aTip;
       vWarm = (1.0 - aTip) * 0.9;
       vColor = color;
     }`,
@@ -50,9 +50,12 @@ export const bulbs = {
     void main() {
       vec4 mv = modelViewMatrix * vec4(position, 1.0);
       gl_Position = projectionMatrix * mv;
-      gl_PointSize = uSize * uScale / -mv.z;
-      float tw = 0.5 + 0.5 * sin(uTime * (1.2 + aPhase * 2.4) + aPhase * 40.0);
-      vI = mix(1.0, 0.35 + 0.65 * tw * tw, uTwinkle);
+      float px = uSize * uScale / -mv.z;
+      // never smaller than ~4px: sub-pixel cores pop in and out between frames and bloom amplifies it
+      gl_PointSize = max(px, 4.0);
+      float coverage = clamp(px / 4.0, 0.0, 1.0); // keep energy constant when clamped
+      float tw = sin(uTime * (0.35 + aPhase * 0.5) + aPhase * 40.0);
+      vI = mix(1.0, 0.86 + 0.14 * tw, uTwinkle) * coverage;
       vColor = color;
     }`,
   fragment: /* glsl */ `
@@ -62,8 +65,8 @@ export const bulbs = {
     void main() {
       float d = length(gl_PointCoord - 0.5);
       float halo = exp(-d * d * 26.0);
-      float core = smoothstep(0.13, 0.0, d);
-      vec3 col = vColor * (halo * 1.3 + core * 4.0) * vI * uIntensity;
+      float core = smoothstep(0.22, 0.0, d);
+      vec3 col = vColor * (halo * 1.1 + core * 2.2) * vI * uIntensity;
       gl_FragColor = vec4(col, halo);
     }`,
 };
@@ -81,8 +84,9 @@ export const snow = {
       p.z += cos(uTime * 0.33 + aRand * 17.0) * 0.35;
       vec4 mv = modelViewMatrix * vec4(p, 1.0);
       gl_Position = projectionMatrix * mv;
-      gl_PointSize = (0.018 + aRand * 0.03) * uScale / -mv.z;
-      vA = smoothstep(-0.3, 0.6, p.y) * smoothstep(uHeight - 0.3, uHeight - 1.8, p.y) * (0.45 + 0.55 * aRand);
+      float px = (0.018 + aRand * 0.03) * uScale / -mv.z;
+      gl_PointSize = max(px, 2.0);
+      vA = clamp(px / 2.0, 0.0, 1.0) * smoothstep(-0.3, 0.6, p.y) * smoothstep(uHeight - 0.3, uHeight - 1.8, p.y) * (0.45 + 0.55 * aRand);
     }`,
   fragment: /* glsl */ `
     varying float vA;
@@ -121,7 +125,7 @@ export const stars = {
       vec4 mv = modelViewMatrix * vec4(position, 1.0);
       gl_Position = projectionMatrix * mv;
       gl_PointSize = 1.0 + aRand * 2.2;
-      vA = (0.25 + 0.75 * aRand) * mix(1.0, 0.55 + 0.45 * sin(uTime * (0.6 + aRand * 2.0) + aRand * 90.0), uTwinkle);
+      vA = (0.25 + 0.75 * aRand) * mix(1.0, 0.85 + 0.15 * sin(uTime * (0.2 + aRand * 0.5) + aRand * 90.0), uTwinkle);
     }`,
   fragment: /* glsl */ `
     varying float vA;
@@ -151,8 +155,8 @@ export const ground = {
       col += uWarm * exp(-r * r * 0.55) * 0.32;
       vec2 cell = floor(vP * 55.0);
       float h = hash(cell);
-      float glint = step(0.993, h) * (0.5 + 0.5 * sin(uTime * (1.0 + h * 4.0) * uTwinkle + h * 70.0));
-      col += vec3(1.0, 0.92, 0.8) * glint * 0.9 * (1.0 - smoothstep(1.0, 6.0, r));
+      float glint = step(0.993, h) * (0.55 + 0.25 * sin(uTime * (0.25 + h * 0.5) * uTwinkle + h * 70.0));
+      col += vec3(1.0, 0.92, 0.8) * glint * 0.5 * (1.0 - smoothstep(1.0, 6.0, r));
       float a = 1.0 - smoothstep(3.5, 9.0, r);
       gl_FragColor = vec4(col, a);
       ${finish}

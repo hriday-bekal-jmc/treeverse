@@ -59,7 +59,7 @@ export default function Scene({ mode }: { mode: SceneMode }) {
 
       {tier === "high" && (
         <EffectComposer multisampling={4}>
-          <Bloom mipmapBlur luminanceThreshold={0.85} luminanceSmoothing={0.25} intensity={1.15} radius={0.78} />
+          <Bloom mipmapBlur luminanceThreshold={1} luminanceSmoothing={0.3} intensity={0.9} radius={0.7} />
           <Vignette offset={0.22} darkness={0.75} />
           <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
         </EffectComposer>
