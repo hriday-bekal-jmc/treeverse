@@ -26,7 +26,7 @@ export default function Scene({ mode, active, onReady, onLost }: Props) {
   useEffect(() => {
     const nav = navigator as Navigator & { deviceMemory?: number };
     const weak = (nav.hardwareConcurrency ?? 8) <= 4 || (nav.deviceMemory ?? 8) <= 4;
-    set({ tier: weak ? "low" : "high" });
+    if (weak) set({ tier: "low" }); // only ever downgrade: onCreated may already have found a software renderer
   }, [set]);
 
   const mobile = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
@@ -40,6 +40,11 @@ export default function Scene({ mode, active, onReady, onLost }: Props) {
       gl={{ antialias: tier === "low", powerPreference: "high-performance", alpha: false }}
       shadows={tier === "high" ? "soft" : false}
       onCreated={({ gl }) => {
+        // no real GPU (SwiftShader / llvmpipe): everything rasterises on the CPU, so take the light path
+        const ctx = gl.getContext();
+        const info = ctx.getExtension("WEBGL_debug_renderer_info");
+        const name = String(ctx.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : ctx.RENDERER));
+        if (/swiftshader|llvmpipe|software/i.test(name)) set({ tier: "low" });
         gl.domElement.addEventListener("webglcontextlost", (e) => {
           e.preventDefault();
           onLost();
@@ -60,6 +65,7 @@ export default function Scene({ mode, active, onReady, onLost }: Props) {
       <Tree mode={mode} motion={motion} />
       {mode === "explore" && <HiddenSanta motion={motion} />}
       <Atmosphere motion={motion} mode={mode} />
+      {/* the town streams in (Kenney models) without ever holding up the tree */}
       <World mode={mode} motion={motion} low={tier === "low"} />
 
       {mode === "hero" ? <HeroRig motion={motion} /> : <ExploreRig motion={motion} />}

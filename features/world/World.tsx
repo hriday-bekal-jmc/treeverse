@@ -3,7 +3,7 @@
 // The world around the tree: drifted snow with glitter and footprints, a North Pole town of streets, shops,
 // Santa's workshop and a reindeer paddock that gets busier through Advent (peak 15–18 Dec), chimney smoke,
 // elves, reindeer, polar bears, Santa's flyover, low fog and close-up bokeh flakes.
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -13,6 +13,7 @@ import { rng } from "@/features/tree/geometry";
 import { useViewer } from "@/stores/viewer";
 import { adventDay, demoEvent } from "@/lib/event";
 import * as W from "./shaders";
+import { KitBuilder, buildOnce, useKit, type KitName } from "./kit";
 import {
   CAROL,
   PADDOCK,
@@ -35,6 +36,7 @@ import {
   type Village,
 } from "./village";
 
+let VILLAGE: Village | null = null; // same deterministic town for every canvas
 const MOON = new THREE.Vector3(...WORLD.moonDir).normalize();
 const SNOW = "#f3f7fd";
 const BULBS = ["#ffd59a", "#ff6b6b", "#8fd3ff", "#9df0b0", "#e8c27a"];
@@ -43,7 +45,7 @@ type U = { value: number };
 type Shared = { uTime: U; uScale: U; uLit: U; uVillage: U };
 
 export function World({ mode, motion, low }: { mode: "hero" | "explore"; motion: boolean; low: boolean }) {
-  const village = useMemo(() => buildVillage(), []);
+  const village = useMemo(() => (VILLAGE ??= buildVillage()), []);
   const act = useMemo(() => activity(adventDay(new Date(), demoEvent.timezone)), []);
   const shared = useMemo<Shared>(
     () => ({ uTime: { value: 0 }, uScale: { value: 1 }, uLit: { value: 1 }, uVillage: { value: 0.25 + 0.75 * act } }),
@@ -67,23 +69,120 @@ export function World({ mode, motion, low }: { mode: "hero" | "explore"; motion:
     shared.uLit.value = 0.15 + 0.85 * lit;
   });
 
+  // the Kenney town (40 models, merged geometry) waits until the page is idle, so first paint and taps never
+  // queue behind it; then it fades in rather than popping
+  const [scenery, setScenery] = useState(false);
+  useEffect(() => {
+    const go = () => setScenery(true);
+    if ("requestIdleCallback" in window) {
+      const id = requestIdleCallback(go, { timeout: 2500 });
+      return () => cancelIdleCallback(id);
+    }
+    const id = setTimeout(go, 800);
+    return () => clearTimeout(id);
+  }, []);
+
   return (
     <>
       <Ground shared={shared} />
       <Footprints shared={shared} />
-      <Town village={village} shared={shared} low={low} />
       <Pond village={village} />
-      <Pines village={village} low={low} />
-      <Villagers village={village} count={villagerCount(act, low)} motion={motion} />
-      <Elves village={village} count={elfCount(act, low)} motion={motion} />
-      <Reindeer village={village} motion={motion} />
       <Bears village={village} motion={motion} />
+      {scenery && (
+        <Optional>
+          <Suspense fallback={null}>
+            <FadeIn shared={shared} target={0.25 + 0.75 * act} motion={motion}>
+              <Town village={village} shared={shared} low={low} />
+              <Pines village={village} low={low} />
+              <Villagers village={village} count={villagerCount(act, low)} motion={motion} />
+              <Elves village={village} count={elfCount(act, low)} motion={motion} />
+              <Reindeer village={village} motion={motion} />
+              <ToyTrain motion={motion} />
+            </FadeIn>
+          </Suspense>
+        </Optional>
+      )}
       <Santa shared={shared} motion={motion} />
       <Fog shared={shared} layers={low ? 1 : 3} />
       {motion && !low && <Bokeh shared={shared} />}
       <TreeShadow />
     </>
   );
+}
+
+/** The town is scenery: if a model fails to load, drop it and keep the tree (never the whole page). */
+class Optional extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(e: unknown) {
+    console.warn("[treeverse] scenery failed to load; showing the tree without it", e);
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+/**
+ * Brings freshly loaded scenery in without a hitch: its shaders compile in the background first (ANGLE/D3D
+ * compiles slowly; doing it on first draw froze the page ~1.5 s), hidden on a layer the camera doesn't render.
+ * Then lit materials fade 0→1 and the window/lamp glow ramps up with them.
+ */
+function FadeIn({ shared, target, motion, children }: { shared: Shared; target: number; motion: boolean; children: ReactNode }) {
+  const group = useRef<THREE.Group>(null);
+  const { gl, camera, scene } = useThree();
+  const t0 = useRef(-1);
+  const ready = useRef(false);
+  const done = useRef(false);
+  useLayoutEffect(() => {
+    const g = group.current!;
+    g.traverse((o) => o.layers.set(1));
+    shared.uVillage.value = 0;
+    const mats = new Set<THREE.Material>();
+    g.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+      if (m && !(m instanceof THREE.ShaderMaterial)) mats.add(m);
+    });
+    // "transparent" is part of three's program key, so the fade (transparent) and the end state (opaque) are two
+    // different shader programs: compile both up front
+    const variant = (transparent: boolean) =>
+      mats.forEach((m) => {
+        m.transparent = transparent;
+        m.opacity = transparent ? 0 : 1;
+        m.needsUpdate = true;
+      });
+    let alive = true;
+    (async () => {
+      variant(false);
+      await gl.compileAsync(g, camera, scene).catch(() => {});
+      variant(true);
+      await gl.compileAsync(g, camera, scene).catch(() => {});
+      if (!alive) return;
+      g.traverse((o) => o.layers.set(0));
+      ready.current = true;
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [gl, camera, scene, shared]);
+  useFrame(({ clock }) => {
+    if (!ready.current || done.current || !group.current) return;
+    if (t0.current < 0) t0.current = clock.elapsedTime;
+    const k = motion ? THREE.MathUtils.smoothstep(clock.elapsedTime - t0.current, 0, 1.4) : 1;
+    shared.uVillage.value = target * k;
+    group.current.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+      if (!m || m instanceof THREE.ShaderMaterial) return;
+      if (m.transparent !== k < 1) {
+        m.transparent = k < 1;
+        m.needsUpdate = true;
+      }
+      m.opacity = k;
+    });
+    done.current = k >= 1;
+  });
+  return <group ref={group}>{children}</group>;
 }
 
 /* ───────────────────────── ground ───────────────────────── */
@@ -204,104 +303,114 @@ const frame = (x: number, z: number, rot: number, yOff = 0) =>
 
 const SIGNS: Record<string, string> = { bakery: "#e8c27a", toys: "#c8323c", cocoa: "#8a5a3a", gifts: "#2f7a4f" };
 
-function hut(b: Builder, h: Hut) {
+/**
+ * A Kenney log cabin from modular pieces. Built in the kit's own frame (+x = front/door side, ridge along z,
+ * two cells deep, `cells` long), then turned so the front faces the street. Our own extras go on top: lit
+ * window panes and glows, eave bulbs, chimney smoke, shop signs, the workshop's sign and star.
+ */
+function cabin(k: KitBuilder, b: Builder, h: Hut) {
   const r = rng(h.seed);
-  const M = frame(h.x, h.z, h.rot, -0.05);
-  const { w, d } = h;
-  const H = h.h;
+  const { S, cells: W } = h;
   const shop = h.kind in SIGNS;
   const big = h.kind === "workshop";
   const barn = h.kind === "stable";
-  const trim = barn ? "#f1ead8" : new THREE.Color(h.wall).multiplyScalar(0.55).getStyle();
-  b.add(new THREE.BoxGeometry(w, H + 0.6, d), b.at(M, 0, (H - 0.6) / 2, 0), h.wall);
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.add(new THREE.BoxGeometry(0.14, H + 0.6, 0.14), b.at(M, (sx * w) / 2, (H - 0.6) / 2, (sz * d) / 2), trim);
-  // gables: a 45° diamond prism whose top half pokes out above the walls
-  const s = d / Math.SQRT2;
-  b.add(new THREE.BoxGeometry(w, s, s), b.at(M, 0, H, 0, Math.PI / 4), h.wall);
-  // roof slabs + thick snow on top, ridge roll of snow
-  const half = d / 2 + 0.28;
-  const L = half * Math.SQRT2;
-  for (const side of [-1, 1]) {
-    const zc = (side * half) / 2;
-    const yc = H + d / 2 - half / 2;
-    b.add(new THREE.BoxGeometry(w + 0.5, 0.09, L), b.at(M, 0, yc + 0.05, zc + side * 0.05, -side * (Math.PI / 4)), "#2b2422");
-    b.add(new THREE.BoxGeometry(w + 0.42, 0.16, L - 0.12), b.at(M, 0, yc + 0.16, zc + side * 0.14, -side * (Math.PI / 4)), SNOW);
-  }
-  b.add(new THREE.CylinderGeometry(0.13, 0.13, w + 0.4, 10), b.at(M, 0, H + d / 2 + 0.12, 0, 0, 0, Math.PI / 2), SNOW);
-  // windows light up house by house as the evening goes on; shops and the workshop are always open
-  const t = shop || big ? 0 : r() * 0.85;
-  // chimney with a snow cap, and its smoke
-  if (!barn) {
-    const cx = w * (r() < 0.5 ? -0.27 : 0.27);
-    const cy = H + d * 0.42;
-    b.add(new THREE.BoxGeometry(0.36, 1.0, 0.36), b.at(M, cx, cy, -d * 0.18), "#6e2f26");
-    b.add(new THREE.BoxGeometry(0.44, 0.12, 0.44), b.at(M, cx, cy + 0.53, -d * 0.18), SNOW);
-    b.chimney(M, cx, cy + 0.62, -d * 0.18, t);
-  }
-  // door (barn: wide plank door with a white cross brace), knob, wreath with a bow
-  const [dw, dh] = big ? [1.4, 1.75] : barn ? [1.5, 1.5] : [0.62, 1.12];
-  b.add(new THREE.BoxGeometry(dw, dh, 0.08), b.at(M, 0, dh / 2, d / 2 + 0.02), barn ? "#6b2a22" : "#3b2418");
-  if (barn) for (const k of [-1, 1]) b.add(new THREE.BoxGeometry(0.09, Math.hypot(dw, dh) - 0.1, 0.03), b.at(M, 0, dh / 2, d / 2 + 0.07, 0, 0, k * Math.atan2(dw, dh)), trim);
-  else {
-    b.add(new THREE.SphereGeometry(0.03, 8, 6), b.at(M, dw / 2 - 0.1, dh * 0.5, d / 2 + 0.07), "#e8c27a");
-    b.add(new THREE.TorusGeometry(0.13, 0.045, 8, 18), b.at(M, 0, dh - 0.26, d / 2 + 0.08), "#2f6b3f");
-    b.add(new THREE.BoxGeometry(0.1, 0.07, 0.03), b.at(M, 0, dh - 0.37, d / 2 + 0.12), "#c8323c");
-  }
-  const win = (m: THREE.Matrix4, ww = 0.46, wh = 0.52) => {
-    b.add(new THREE.BoxGeometry(ww + 0.12, wh + 0.12, 0.06), b.at(m, 0, 0, -0.01), "#2a1a12");
-    b.add(new THREE.BoxGeometry(ww + 0.18, 0.06, 0.16), b.at(m, 0, -wh / 2 - 0.07, 0.04), SNOW);
-    b.pane(b.at(m, 0, 0, 0.025), ww, wh, t + (t ? r() * 0.08 : 0));
-    b.light(m, 0, 0, 0.45, "#ffb060", 1.3 * Math.max(1, ww / 0.6), t);
-  };
-  const fronts = big ? [-2.3, -1.3, 1.3, 2.3] : shop ? [] : w > 2.7 ? [-w * 0.3, w * 0.3] : [w * 0.3];
-  for (const x of fronts) win(b.at(M, x, H * 0.55, d / 2 + 0.01));
-  win(b.at(M, w / 2 + 0.01, H * 0.55, 0, 0, Math.PI / 2));
-  win(b.at(M, -w / 2 - 0.01, H * 0.55, 0, 0, -Math.PI / 2));
-  if (big) {
-    // upper row, a gold sign board over the doors and a star on the ridge
-    for (const x of [-2, 0, 2]) win(b.at(M, x, H + 0.15, d / 2 + 0.01), 0.42, 0.4);
-    b.add(new THREE.BoxGeometry(2.2, 0.42, 0.08), b.at(M, 0, dh + 0.36, d / 2 + 0.06), "#e8c27a");
-    b.add(new THREE.BoxGeometry(2.0, 0.3, 0.02), b.at(M, 0, dh + 0.36, d / 2 + 0.11), "#7a1420");
-    b.light(M, 0, H + d / 2 + 0.6, 0, "#ffe2a0", 2.6, 0);
-    b.add(new THREE.BoxGeometry(0.26, 0.26, 0.26), b.at(M, 0, H + d / 2 + 0.6, 0, Math.PI / 4, 0, Math.PI / 4), "#ffd890"); // indexed, so it merges
-  }
-  if (shop) {
-    // big lit display window, striped awning over the front, hanging sign with an emblem
-    win(b.at(M, -w * 0.25, 0.95, d / 2 + 0.01), 1.05, 0.85);
-    for (let k = 0; k < 8; k++)
-      b.add(new THREE.BoxGeometry(w / 8, 0.05, 0.75), b.at(M, -w / 2 + (w / 8) * (k + 0.5), 1.72, d / 2 + 0.32, 0.38), k % 2 ? "#f4f1ea" : SIGNS[h.kind]);
-    b.add(new THREE.BoxGeometry(w, 0.07, 0.62), b.at(M, 0, 1.79, d / 2 + 0.3, 0.38), SNOW);
-    b.add(new THREE.BoxGeometry(0.05, 0.05, 0.55), b.at(M, w * 0.3, 2.05, d / 2 + 0.28), "#1b1f27");
-    const S = b.at(M, w * 0.3, 1.82, d / 2 + 0.5);
-    b.add(new THREE.BoxGeometry(0.5, 0.34, 0.05), S, "#3b2418");
-    const em = SIGNS[h.kind];
-    if (h.kind === "bakery") b.add(new THREE.CapsuleGeometry(0.06, 0.16, 4, 8), b.at(S, 0, 0, 0.04, 0, 0, Math.PI / 2), em);
-    else if (h.kind === "toys") b.add(new THREE.BoxGeometry(0.13, 0.13, 0.04), b.at(S, 0, 0, 0.04, 0, 0, 0.3), em);
-    else if (h.kind === "cocoa") b.add(new THREE.CylinderGeometry(0.06, 0.05, 0.13, 10), b.at(S, 0, 0, 0.05), em);
-    else {
-      b.add(new THREE.BoxGeometry(0.14, 0.12, 0.04), b.at(S, 0, -0.02, 0.04), em);
-      b.add(new THREE.BoxGeometry(0.03, 0.13, 0.05), b.at(S, 0, -0.02, 0.05), "#c8323c");
+  const N = frame(h.x, h.z, h.rot, -0.03).multiply(new THREE.Matrix4().makeRotationY(-Math.PI / 2)).multiply(new THREE.Matrix4().makeScale(S, S, S));
+  const at = (x: number, y: number, z: number, ry = 0) => b.at(N, x, y, z, 0, ry);
+  const wood = h.wall;
+  // windows light up house by house through the evening; shops, stable and workshop are always lit
+  const t = shop || big || barn ? 0 : r() * 0.85;
+  const zc = (i: number) => i - (W - 1) / 2;
+  const door = Math.floor(W / 2);
+  const chim = r() < 0.5 ? 0 : W - 1;
+
+  /** a wall piece; windows get a glowing pane just in front of the kit's glass */
+  const wall = (name: KitName, M: THREE.Matrix4) => {
+    k.add(name, M, wood);
+    if (name === "cabin-window-a" || name === "cabin-window-b") {
+      b.pane(b.at(M, 0, 0.52, 0.665), 0.4, 0.4, t + (t ? r() * 0.08 : 0));
+      b.light(M, 0, 0.52, 1.0, "#ffb060", 1.2, t);
+    } else if (name === "cabin-window-large") {
+      b.pane(b.at(M, 0, 0.45, 0.745), 0.72, 0.5, 0);
+      b.light(M, 0, 0.45, 1.1, "#ffcf80", 1.8, 0);
+    } else if (name === "cabin-doorway") {
+      b.pane(b.at(M, 0, 0.4, 0.34), 0.62, 0.8, 0); // warm open interior
+      b.light(M, 0, 0.4, 0.8, "#ffb468", 1.6, 0);
     }
-    for (const sx of [-0.7, 0.7]) b.light(M, sx * w * 0.5, 1.6, d / 2 + 0.6, "#ffcf80", 0.9, 0);
+  };
+
+  for (let i = 0; i < W; i++) {
+    const z = zc(i);
+    const front: KitName =
+      i === door ? (shop || big || barn ? "cabin-doorway" : "cabin-overhang-door-rotate") : shop || big ? "cabin-window-large" : r() < 0.8 ? "cabin-window-a" : "cabin-wall-wreath";
+    wall(front, at(0.5, 0, z, Math.PI / 2));
+    wall(r() < 0.55 ? "cabin-window-b" : "cabin-wall", at(-0.5, 0, z, -Math.PI / 2));
+    // two roof halves meeting at the ridge (x = 0), a ridge cap, one chimney at the back
+    k.add("cabin-roof-snow", at(0.5, 1, z));
+    k.add(i === chim ? "cabin-roof-snow-chimney" : "cabin-roof-snow", at(-0.5, 1, z, Math.PI));
+    if (i === chim && !barn) b.chimney(N, -0.7, 2.3, z, t);
+    k.add("cabin-roof-top", at(0, 2.18, z));
+  }
+  // gable ends: wall + half-gable triangle per cell (one of each pair mirrored so both slope up to the ridge)
+  for (const [i, ry] of [
+    [W - 1, 0],
+    [0, Math.PI],
+  ] as const) {
+    for (const j of [0, 1]) {
+      const M = at(j - 0.5, 0, zc(i), ry);
+      wall(r() < 0.5 ? "cabin-window-b" : "cabin-wall", M);
+      const mirrored = ry === 0 ? j === 0 : j === 1;
+      k.add(mirrored ? "cabin-wall-roof-mirror" : "cabin-wall-roof", at(j - 0.5, 1, zc(i), ry), wood);
+    }
+  }
+  // log corners
+  k.add("cabin-corner-logs", at(0.5, 0, zc(W - 1), Math.PI / 2), wood);
+  k.add("cabin-corner-logs", at(0.5, 0, zc(0), Math.PI), wood);
+  k.add("cabin-corner-logs", at(-0.5, 0, zc(0), -Math.PI / 2), wood);
+  k.add("cabin-corner-logs", at(-0.5, 0, zc(W - 1), 0), wood);
+  // snow drifted against the walls, maybe a sled by the door
+  k.add("snow-pile", at(1.15, 0, zc(0) - 0.2 + r() * 0.3, r() * 6));
+  k.add("snow-pile", at(-1.15, 0, zc(W - 1), r() * 6));
+  if (h.kind === "house" && r() < 0.4) k.add(r() < 0.5 ? "sled" : "sled-long", at(1.45, 0, zc(door) + (door === 0 ? 1 : -1) * 0.75, 0.3 + r() * 0.5));
+
+  // bulbs along the front eave
+  const n = W * 5;
+  for (let q = 0; q <= n; q++) {
+    const z = -W / 2 + (W * q) / n;
+    b.light(N, 1.24, 1.02 - Math.sin((q / n) * Math.PI * W) ** 2 * 0.05, z, BULBS[q % BULBS.length], 0.14, t + 0.12);
+  }
+
+  if (shop) {
+    // hanging sign with an emblem beside the door
+    const Sg = b.at(at(1.0, 0, zc(door) + 0.62, Math.PI / 2), 0, 0.92, 0.3, 0, 0, 0, 1 / S, 1 / S, 1 / S);
+    b.add(new THREE.BoxGeometry(0.05, 0.05, 0.5), b.at(Sg, 0, 0.2, -0.1), "#1b1f27");
+    b.add(new THREE.BoxGeometry(0.5, 0.34, 0.05), Sg, "#3b2418");
+    const em = SIGNS[h.kind];
+    if (h.kind === "bakery") b.add(new THREE.CapsuleGeometry(0.06, 0.16, 4, 8), b.at(Sg, 0, 0, 0.04, 0, 0, Math.PI / 2), em);
+    else if (h.kind === "toys") b.add(new THREE.BoxGeometry(0.13, 0.13, 0.04), b.at(Sg, 0, 0, 0.04, 0, 0, 0.3), em);
+    else if (h.kind === "cocoa") b.add(new THREE.CylinderGeometry(0.06, 0.05, 0.13, 10), b.at(Sg, 0, 0, 0.05), em);
+    else {
+      b.add(new THREE.BoxGeometry(0.14, 0.12, 0.04), b.at(Sg, 0, -0.02, 0.04), em);
+      b.add(new THREE.BoxGeometry(0.03, 0.13, 0.05), b.at(Sg, 0, -0.02, 0.05), "#c8323c");
+    }
+    b.light(Sg, 0, 0.3, 0.2, "#ffcf80", 0.7, 0);
+    if (h.kind === "bakery") k.add("gingerbread-woman", b.at(at(1.25, 0, zc(door) - 0.55, Math.PI / 2), 0, 0, 0, 0, 0, 0, 2.2 / S, 2.2 / S, 2.2 / S));
+    if (h.kind === "gifts") for (let q = 0; q < 3; q++) k.add(q % 2 ? "present-a-cube" : "present-b-cube", at(1.3, q === 2 ? 0.2 : 0, zc(door) - 0.6 + (q === 2 ? 0.08 : q * 0.2), r() * 3));
+  }
+  if (big) {
+    // gold sign over the door, a star on the ridge, nutcracker guards and a heap of presents
+    const D = at(1.0, 0, zc(door), Math.PI / 2);
+    b.add(new THREE.BoxGeometry(1.1, 0.22, 0.05), b.at(D, 0, 1.12, 0.06), "#e8c27a");
+    b.add(new THREE.BoxGeometry(1.0, 0.15, 0.02), b.at(D, 0, 1.12, 0.09), "#7a1420");
+    b.light(N, 0, 2.75, zc(W - 1) + 0.3, "#ffe2a0", 2.6, 0);
+    b.pane(b.at(N, 0, 2.75, zc(W - 1) + 0.3, Math.PI / 4, 0, Math.PI / 4), 0.12, 0.12, 0, true); // lit, so it never reads as a dark shape
+    for (const dz of [-0.62, 0.62]) k.add("nutcracker", b.at(at(1.35, 0, zc(door) + dz, Math.PI / 2), 0, 0, 0, 0, 0, 0, 0.75, 0.75, 0.75));
+    for (let q = 0; q < 7; q++)
+      k.add((["present-a-cube", "present-b-cube", "present-a-round"] as const)[q % 3], b.at(at(1.55 + (q % 3) * 0.22, q > 4 ? 0.14 : 0, zc(W - 1) - 0.2 + (q % 4) * 0.2, q), 0, 0, 0, 0, 0, 0, 0.5, 0.5, 0.5));
   }
   if (barn) {
-    b.add(new THREE.CylinderGeometry(0.4, 0.4, 0.7, 12), b.at(M, w / 2 + 0.55, 0.32, d / 2 - 0.2, 0, 0, Math.PI / 2), "#c9a55a"); // hay bale
-    b.pane(b.at(M, -dw / 2 - 0.35, 1.45, d / 2 + 0.12), 0.14, 0.2, 0, true);
-    b.light(M, -dw / 2 - 0.35, 1.45, d / 2 + 0.22, "#ffb060", 1.4, 0);
+    b.pane(b.at(at(0.5, 0, zc(door) + 0.42, Math.PI / 2), 0, 0.72, 0.62), 0.1, 0.14, 0, true);
+    b.light(at(0.5, 0, zc(door) + 0.42, Math.PI / 2), 0, 0.72, 0.72, "#ffb060", 1.4, 0);
   }
-  // string lights along the front eave
-  const n = Math.round(w * 4);
-  for (let i = 0; i <= n; i++) {
-    const x = -w / 2 - 0.15 + ((w + 0.3) * i) / n;
-    b.light(M, x, H + d / 2 - half - 0.02 - Math.sin((i / n) * Math.PI * 3) ** 2 * 0.06, half - 0.02, BULBS[i % BULBS.length], 0.14, t + 0.12);
-  }
-  // snow drifted against the walls
-  for (const [x, z, sx] of [
-    [-w / 2, d / 2, 0.9],
-    [w / 2, -d / 2, 1.1],
-    [w / 2 + 0.1, d / 2 - 0.3, 0.7],
-  ] as const)
-    b.add(new THREE.SphereGeometry(0.6, 14, 8), b.at(M, x, 0, z, 0, r() * 3, 0, sx, 0.32, 0.8), SNOW);
 }
 
 /** fenced reindeer paddock with a feed trough; the gate faces the stable */
@@ -352,21 +461,46 @@ function stall(b: Builder, st: Stall, i: number) {
   for (let k = 0; k <= 10; k++) b.light(M, -1.0 + k * 0.2, 2.06, 0.78, BULBS[(k + i) % BULBS.length], 0.12, 0);
 }
 
-function lamp(b: Builder, x: number, z: number) {
-  const M = frame(x, z, faceCenter(x, z));
-  b.add(new THREE.CylinderGeometry(0.05, 0.07, 2.6, 8), b.at(M, 0, 1.0, 0), "#1b1f27");
-  b.add(new THREE.BoxGeometry(0.3, 0.06, 0.3), b.at(M, 0, 2.62, 0), "#1b1f27");
-  b.add(new THREE.BoxGeometry(0.34, 0.08, 0.34), b.at(M, 0, 2.7, 0), SNOW);
-  b.pane(b.at(M, 0, 2.45, 0), 0.22, 0.3, 0, true);
-  b.light(M, 0, 2.45, 0, "#ffc070", 2.2, 0);
+/** Kenney lamp post, scaled to street size; our pane + glow sit in its lantern */
+function lamp(k: KitBuilder, b: Builder, x: number, z: number) {
+  const L = 1.2;
+  const M = frame(x, z, faceCenter(x, z), -0.02);
+  k.add("lantern", b.at(M, 0, 0, 0, 0, 0, 0, L, L, L));
+  b.pane(b.at(M, 0, 1.43 * L, 0), 0.17, 0.2, 0, true);
+  b.light(M, 0, 1.43 * L, 0, "#ffc070", 2.2, 0);
+}
+
+/** benches round the square, candy canes at the street mouths */
+function plazaDecor(k: KitBuilder, b: Builder) {
+  const mouths = STREETS.map((st) => Math.atan2(st.pts[1][1], st.pts[1][0]));
+  for (let q = 0; q < 8; q++) {
+    const a = (q / 8) * Math.PI * 2 + 0.2;
+    const near = (m: number) => Math.abs(Math.atan2(Math.sin(a - m), Math.cos(a - m)));
+    if (mouths.some((m) => near(m) < 0.42) || near(CAROL.angle) < 0.4) continue;
+    const [x, z] = [Math.cos(a) * (WORLD.plaza - 1.4), Math.sin(a) * (WORLD.plaza - 1.4)];
+    k.add("bench", b.at(frame(x, z, faceCenter(x, z), -0.02), 0, 0, 0, 0, 0, 0, 1.1, 1.1, 1.1));
+  }
+  STREETS.forEach((st, i) => {
+    const p = streetAt(st, 1.2);
+    for (const side of [-1, 1]) {
+      const x = p.x - p.tz * side * (WORLD.street / 2 + 0.35);
+      const z = p.z + p.tx * side * (WORLD.street / 2 + 0.35);
+      k.add((i + (side > 0 ? 1 : 0)) % 2 ? "candy-cane-red" : "candy-cane-green", b.at(frame(x, z, Math.atan2(p.tx, p.tz) + (side * Math.PI) / 2), 0, 0, 0, 0, 0, 0, 1.9, 1.9, 1.9));
+    }
+  });
 }
 
 function Town({ village, shared, low }: { village: Village; shared: Shared; low: boolean }) {
-  const built = useMemo(() => {
+  const kit = useKit();
+  // ponytail: built once per kit and shared (geometries are never disposed while the app runs; they're static scenery)
+  const built = buildOnce(kit, "town", () => {
     const b = new Builder();
-    village.huts.forEach((h) => hut(b, h));
+    const k = new KitBuilder(kit);
+    village.huts.forEach((h) => cabin(k, b, h));
     village.stalls.forEach((s, i) => stall(b, s, i));
-    village.lamps.forEach(([x, z]) => lamp(b, x, z));
+    village.lamps.forEach(([x, z]) => lamp(k, b, x, z));
+    plazaDecor(k, b);
+    const cabins = k.merge();
     paddock(b, village);
     const [px, pz] = village.pond;
     b.add(new THREE.TorusGeometry(POND.size + 0.1, 0.24, 10, 48), b.at(new THREE.Matrix4(), px, 0.0, pz, Math.PI / 2, 0, 0, 1, 1, 0.5), SNOW);
@@ -380,9 +514,8 @@ function Town({ village, shared, low }: { village: Village; shared: Shared; low:
     glow.setAttribute("color", new THREE.Float32BufferAttribute(b.glow.col, 3));
     glow.setAttribute("aSize", new THREE.Float32BufferAttribute(b.glow.size, 1));
     glow.setAttribute("aThresh", new THREE.Float32BufferAttribute(b.glow.thresh, 1));
-    return { solid, glass, glow, smoke: b.smoke };
-  }, [village]);
-  useEffect(() => () => [built.solid, built.glass, built.glow].forEach((g) => g.dispose()), [built]);
+    return { solid, glass, glow, cabins, smoke: b.smoke };
+  });
 
   const solidMat = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), []);
   useEffect(() => () => solidMat.dispose(), [solidMat]);
@@ -392,6 +525,7 @@ function Town({ village, shared, low }: { village: Village; shared: Shared; low:
   const glowMat = useShader(W.glows, glowU, { ...ADDITIVE, vertexColors: true });
   return (
     <>
+      <mesh geometry={built.cabins} material={kit.tinted} castShadow receiveShadow raycast={() => null} />
       <mesh geometry={built.solid} material={solidMat} castShadow receiveShadow raycast={() => null} />
       <mesh geometry={built.glass} material={winMat} raycast={() => null} />
       <points geometry={built.glow} material={glowMat} frustumCulled={false} raycast={() => null} />
@@ -410,108 +544,43 @@ function Pond({ village }: { village: Village }) {
   );
 }
 
+/** Kenney snowy pines (three variants), merged into one mesh */
 function Pines({ village, low }: { village: Village; low: boolean }) {
-  const ref = useRef<THREE.InstancedMesh>(null);
-  const pines = useMemo(() => (low ? village.pines.filter((_, i) => i % 2 === 0) : village.pines), [village, low]);
-  const geo = useGeometry(() => {
-    const b = new Builder();
-    const I = new THREE.Matrix4();
-    b.add(new THREE.CylinderGeometry(0.08, 0.1, 0.6, 6), b.at(I, 0, 0.3, 0), "#3b2a1e");
-    [
-      [0.95, 1.4, 1.0],
-      [0.74, 1.15, 1.7],
-      [0.5, 0.95, 2.35],
-    ].forEach(([rad, h, y]) => {
-      b.add(new THREE.ConeGeometry(rad, h, 9), b.at(I, 0, y, 0), "#163126");
-      b.add(new THREE.ConeGeometry(rad * 0.72, h * 0.42, 9), b.at(I, 0, y + h * 0.3, 0), SNOW);
-    });
-    return mergeGeometries(b.solid)!;
-  });
-  useLayoutEffect(() => {
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    pines.forEach((p, i) => {
-      m.compose(
-        new THREE.Vector3(p.x, groundHeight(p.x, p.z) - 0.15, p.z),
-        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.rot),
-        new THREE.Vector3(p.s, p.s * (0.9 + (i % 5) * 0.06), p.s),
+  const kit = useKit();
+  const geo = buildOnce(kit, `pines:${low}`, () => {
+    const k = new KitBuilder(kit);
+    const names = ["tree-snow-a", "tree-snow-b", "tree-snow-c"] as const;
+    village.pines.forEach((p, i) => {
+      if (low && i % 3) return; // weak/software GPUs: a third of the forest
+      const s = p.s * 1.55;
+      const m = new THREE.Matrix4().compose(
+        new THREE.Vector3(p.x, groundHeight(p.x, p.z) - 0.08, p.z),
+        new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.rot),
+        new THREE.Vector3(s, s * (0.9 + (i % 5) * 0.06), s),
       );
-      ref.current!.setMatrixAt(i, m);
+      k.add(names[i % 3], m);
     });
-    ref.current!.instanceMatrix.needsUpdate = true;
-    ref.current!.computeBoundingSphere();
-  }, [pines]);
-  return (
-    <instancedMesh ref={ref} args={[geo, undefined, pines.length]} raycast={() => null}>
-      <meshStandardMaterial vertexColors roughness={0.9} />
-    </instancedMesh>
-  );
+    return k.merge();
+  });
+  return <mesh geometry={geo} material={kit.tinted} receiveShadow raycast={() => null} />; // far away: no shadow pass
 }
 
 /* ───────────────────────── villagers ───────────────────────── */
 
-function snowmanGeometry() {
-  const b = new Builder();
-  const I = new THREE.Matrix4();
-  b.add(new THREE.SphereGeometry(0.2, 16, 12), b.at(I, 0, 0.19, 0), SNOW);
-  b.add(new THREE.SphereGeometry(0.14, 16, 12), b.at(I, 0, 0.46, 0), SNOW);
-  b.add(new THREE.SphereGeometry(0.1, 16, 12), b.at(I, 0, 0.67, 0), SNOW);
-  for (const x of [-0.034, 0.034]) b.add(new THREE.SphereGeometry(0.012, 6, 5), b.at(I, x, 0.7, 0.088), "#14161c");
-  b.add(new THREE.ConeGeometry(0.016, 0.09, 8), b.at(I, 0, 0.67, 0.13, Math.PI / 2), "#ff8a2a");
-  for (const y of [0.42, 0.5]) b.add(new THREE.SphereGeometry(0.013, 6, 5), b.at(I, 0, y, 0.135), "#14161c");
-  for (const s of [-1, 1]) b.add(new THREE.CylinderGeometry(0.012, 0.009, 0.32, 5), b.at(I, s * 0.21, 0.52, 0.03, 0, 0, s * -1.0), "#4a3222");
-  return mergeGeometries(b.solid)!;
-}
-function hatGeometry() {
-  const b = new Builder();
-  const I = new THREE.Matrix4();
-  b.add(new THREE.SphereGeometry(0.1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), b.at(I, 0, 0.72, 0, 0, 0, 0, 1.02, 1.1, 1.02), "#ffffff");
-  b.add(new THREE.TorusGeometry(0.095, 0.022, 6, 16), b.at(I, 0, 0.725, 0, Math.PI / 2), "#ffffff");
-  b.add(new THREE.SphereGeometry(0.035, 8, 6), b.at(I, 0, 0.84, 0), "#ffffff");
-  return mergeGeometries(b.solid)!;
-}
-function scarfGeometry() {
-  const b = new Builder();
-  const I = new THREE.Matrix4();
-  b.add(new THREE.TorusGeometry(0.092, 0.026, 6, 18), b.at(I, 0, 0.585, 0, Math.PI / 2), "#ffffff");
-  b.add(new THREE.BoxGeometry(0.045, 0.13, 0.02), b.at(I, 0.05, 0.53, 0.085, 0.2, 0, -0.25), "#ffffff");
-  return mergeGeometries(b.solid)!;
-}
-function cookieGeometry() {
-  const b = new Builder();
-  const I = new THREE.Matrix4();
-  const c = "#9a5b2c";
-  b.add(new THREE.CylinderGeometry(0.035, 0.035, 0.02, 12), b.at(I, 0, 0.1, 0, Math.PI / 2), c);
-  b.add(new THREE.BoxGeometry(0.06, 0.07, 0.02), b.at(I, 0, 0.045, 0), c);
-  b.add(new THREE.BoxGeometry(0.12, 0.025, 0.02), b.at(I, 0, 0.06, 0), c);
-  for (const s of [-1, 1]) b.add(new THREE.BoxGeometry(0.025, 0.06, 0.02), b.at(I, s * 0.02, 0.0, 0, 0, 0, s * 0.3), c);
-  return mergeGeometries(b.solid)!;
-}
-
 function Villagers({ village, count, motion }: { village: Village; count: number; motion: boolean }) {
+  // Kenney snowmen: half of them in top hats (two instanced meshes; each hides the other half at scale 0)
+  const kit = useKit();
   const body = useRef<THREE.InstancedMesh>(null);
   const hat = useRef<THREE.InstancedMesh>(null);
-  const scarf = useRef<THREE.InstancedMesh>(null);
   const cookie = useRef<THREE.InstancedMesh>(null);
   const ball = useRef<THREE.InstancedMesh>(null);
-  const geos = useMemo(() => ({ body: snowmanGeometry(), hat: hatGeometry(), scarf: scarfGeometry(), cookie: cookieGeometry() }), []);
-  useEffect(() => () => Object.values(geos).forEach((g) => g.dispose()), [geos]);
 
   const people = useMemo(() => village.villagers.slice(0, count), [village, count]);
   const carolers = useMemo(() => people.filter((p) => p.role === "carol"), [people]);
   const nCarry = people.filter((p) => p.role === "carry").length;
   const nBuild = people.filter((p) => p.role === "build").length;
 
-  useLayoutEffect(() => {
-    const c = new THREE.Color();
-    people.forEach((p, i) => {
-      hat.current!.setColorAt(i, c.set(p.hat));
-      scarf.current!.setColorAt(i, c.set(p.scarf));
-    });
-    hat.current!.instanceColor!.needsUpdate = true;
-    scarf.current!.instanceColor!.needsUpdate = true;
-  }, [people]);
-
+  const hidden = useMemo(() => new THREE.Matrix4().makeScale(0, 0, 0), []);
   const o = useMemo(() => new THREE.Object3D(), []);
   const child = useMemo(() => new THREE.Matrix4(), []);
   const tmp = useMemo(() => new THREE.Matrix4(), []);
@@ -594,35 +663,27 @@ function Villagers({ village, count, motion }: { village: Village; count: number
       }
       o.position.set(x, (p.role === "skate" ? 0.02 : meshHeight(x, z)) + hop, z);
       o.rotation.set(0, yaw, roll);
-      o.scale.set(p.scale, p.scale * squash, p.scale);
+      const k = p.scale * 0.8; // kit snowman is 1.06 m; ours stand ~0.85 m
+      o.scale.set(k, k * squash, k);
       o.updateMatrix();
-      body.current!.setMatrixAt(i, o.matrix);
-      hat.current!.setMatrixAt(i, o.matrix);
-      scarf.current!.setMatrixAt(i, o.matrix);
+      body.current!.setMatrixAt(i, i % 2 ? hidden : o.matrix);
+      hat.current!.setMatrixAt(i, i % 2 ? o.matrix : hidden);
       if (p.role === "carry") {
-        child.makeTranslation(0, 0.38, 0.2);
+        // a gingerbread friend held up in front
+        child.makeTranslation(0, 0.42, 0.38).scale(new THREE.Vector3(0.55, 0.55, 0.55));
         cookie.current!.setMatrixAt(ci++, tmp.multiplyMatrices(o.matrix, child));
       }
     });
-    for (const m of [body, hat, scarf, cookie, ball]) {
+    for (const m of [body, hat, cookie, ball]) {
       m.current!.instanceMatrix.needsUpdate = true;
     }
   });
 
   return (
     <>
-      <instancedMesh ref={body} args={[geos.body, undefined, people.length]} castShadow frustumCulled={false} raycast={() => null}>
-        <meshStandardMaterial vertexColors roughness={0.92} emissive="#b8d2f2" emissiveIntensity={0.05} />
-      </instancedMesh>
-      <instancedMesh ref={hat} args={[geos.hat, undefined, people.length]} frustumCulled={false} raycast={() => null}>
-        <meshStandardMaterial roughness={0.95} />
-      </instancedMesh>
-      <instancedMesh ref={scarf} args={[geos.scarf, undefined, people.length]} frustumCulled={false} raycast={() => null}>
-        <meshStandardMaterial roughness={0.95} />
-      </instancedMesh>
-      <instancedMesh ref={cookie} args={[geos.cookie, undefined, Math.max(1, nCarry)]} count={nCarry} frustumCulled={false} raycast={() => null}>
-        <meshStandardMaterial vertexColors roughness={0.8} />
-      </instancedMesh>
+      <instancedMesh ref={body} args={[kit.geo.snowman, kit.mat, people.length]} castShadow frustumCulled={false} raycast={() => null} />
+      <instancedMesh ref={hat} args={[kit.geo["snowman-hat"], kit.mat, people.length]} castShadow frustumCulled={false} raycast={() => null} />
+      <instancedMesh ref={cookie} args={[kit.geo["gingerbread-man"], kit.mat, Math.max(1, nCarry)]} count={nCarry} frustumCulled={false} raycast={() => null} />
       <instancedMesh ref={ball} args={[undefined, undefined, Math.max(1, nBuild)]} count={nBuild} castShadow frustumCulled={false} raycast={() => null}>
         <sphereGeometry args={[1, 18, 12]} />
         <meshStandardMaterial color={SNOW} roughness={0.95} />
@@ -709,6 +770,7 @@ function Elves({ village, count, motion }: { village: Village; count: number; mo
   const gift = useRef<THREE.InstancedMesh>(null);
   const geos = useMemo(() => ({ body: elfGeometry(), hat: elfHatGeometry() }), []);
   useEffect(() => () => Object.values(geos).forEach((g) => g.dispose()), [geos]);
+  const kit = useKit();
   const elves = useMemo(() => village.elves.slice(0, count), [village, count]);
   const yaws = useMemo(() => new Float32Array(elves.length).fill(NaN), [elves]);
 
@@ -716,10 +778,8 @@ function Elves({ village, count, motion }: { village: Village; count: number; mo
     const c = new THREE.Color();
     elves.forEach((e, i) => {
       hat.current!.setColorAt(i, c.set(e.hat));
-      gift.current!.setColorAt(i, c.set(e.gift));
     });
     hat.current!.instanceColor!.needsUpdate = true;
-    gift.current!.instanceColor!.needsUpdate = true;
   }, [elves]);
 
   const o = useMemo(() => new THREE.Object3D(), []);
@@ -772,7 +832,7 @@ function Elves({ village, count, motion }: { village: Village; count: number; mo
       o.updateMatrix();
       body.current!.setMatrixAt(i, o.matrix);
       hat.current!.setMatrixAt(i, o.matrix);
-      child.makeRotationY(e.role === "wrap" ? t * 0.8 + ph : 0.3).setPosition(0, gy, gz);
+      child.makeRotationY(e.role === "wrap" ? t * 0.8 + ph : 0.3).scale(new THREE.Vector3(0.3, 0.3, 0.3)).setPosition(0, gy - 0.04, gz);
       gift.current!.setMatrixAt(i, tmp.multiplyMatrices(o.matrix, child));
     });
     for (const m of [body, hat, gift]) m.current!.instanceMatrix.needsUpdate = true;
@@ -781,59 +841,25 @@ function Elves({ village, count, motion }: { village: Village; count: number; mo
   return (
     <>
       <instancedMesh ref={body} args={[geos.body, undefined, elves.length]} castShadow frustumCulled={false} raycast={() => null}>
-        <meshStandardMaterial vertexColors roughness={0.85} />
+        <meshStandardMaterial vertexColors roughness={0.85} flatShading />
       </instancedMesh>
       <instancedMesh ref={hat} args={[geos.hat, undefined, elves.length]} frustumCulled={false} raycast={() => null}>
-        <meshStandardMaterial roughness={0.9} />
+        <meshStandardMaterial roughness={0.9} flatShading />
       </instancedMesh>
-      <instancedMesh ref={gift} args={[undefined, undefined, elves.length]} castShadow frustumCulled={false} raycast={() => null}>
-        <boxGeometry args={[0.13, 0.11, 0.13]} />
-        <meshStandardMaterial roughness={0.6} emissive="#331a10" emissiveIntensity={0.3} />
-      </instancedMesh>
+      <instancedMesh ref={gift} args={[kit.geo["present-a-cube"], kit.mat, elves.length]} castShadow frustumCulled={false} raycast={() => null} />
     </>
   );
 }
 
 /* ───────────────────────── reindeer ───────────────────────── */
 
-const FUR = "#7a5434";
-function reindeerBody() {
-  const b = new Builder();
-  const I = new THREE.Matrix4();
-  b.add(new THREE.SphereGeometry(0.22, 14, 10), b.at(I, 0, 0.62, 0, 0, 0, 0, 0.95, 0.95, 1.9), FUR);
-  b.add(new THREE.SphereGeometry(0.16, 10, 8), b.at(I, 0, 0.58, 0.02, 0, 0, 0, 0.9, 0.8, 1.7), "#cdb99a"); // pale belly
-  b.add(new THREE.SphereGeometry(0.06, 8, 6), b.at(I, 0, 0.72, -0.42), "#f1ead8"); // tail
-  for (const sx of [-0.11, 0.11]) for (const sz of [-0.27, 0.27]) b.add(new THREE.CylinderGeometry(0.035, 0.025, 0.52, 6), b.at(I, sx, 0.26, sz), "#4a3222");
-  return mergeGeometries(b.solid)!;
-}
-/** neck + head + antlers, built around the neck pivot so it can dip to graze */
-function reindeerHead() {
-  const b = new Builder();
-  const I = new THREE.Matrix4();
-  const antler = "#d9c49a";
-  b.add(new THREE.CylinderGeometry(0.07, 0.1, 0.38, 8), b.at(I, 0, 0.14, 0.08, 0.5), FUR);
-  b.add(new THREE.SphereGeometry(0.1, 10, 8), b.at(I, 0, 0.32, 0.2, 0, 0, 0, 0.85, 0.85, 1.4), FUR);
-  b.add(new THREE.SphereGeometry(0.05, 8, 6), b.at(I, 0, 0.29, 0.34), "#3a2818");
-  for (const s of [-1, 1]) {
-    b.add(new THREE.ConeGeometry(0.03, 0.09, 5), b.at(I, s * 0.08, 0.38, 0.14, 0, 0, s * -1.1), FUR);
-    b.add(new THREE.CylinderGeometry(0.012, 0.016, 0.3, 5), b.at(I, s * 0.07, 0.52, 0.12, -0.3, 0, s * -0.45), antler);
-    b.add(new THREE.CylinderGeometry(0.009, 0.012, 0.14, 5), b.at(I, s * 0.12, 0.6, 0.17, 0.6, 0, s * -0.2), antler);
-    b.add(new THREE.CylinderGeometry(0.009, 0.012, 0.14, 5), b.at(I, s * 0.17, 0.66, 0.06, -0.5, 0, s * -0.7), antler);
-  }
-  return mergeGeometries(b.solid)!;
-}
-
 function Reindeer({ village, motion }: { village: Village; motion: boolean }) {
   const N = 5;
+  const kit = useKit();
   const body = useRef<THREE.InstancedMesh>(null);
-  const head = useRef<THREE.InstancedMesh>(null);
-  const geos = useMemo(() => ({ body: reindeerBody(), head: reindeerHead() }), []);
-  useEffect(() => () => Object.values(geos).forEach((g) => g.dispose()), [geos]);
   const yaws = useMemo(() => new Float32Array(N).fill(NaN), []);
   const P = useMemo(() => frame(village.paddock.x, village.paddock.z, village.paddock.rot), [village]);
   const o = useMemo(() => new THREE.Object3D(), []);
-  const neck = useMemo(() => new THREE.Matrix4(), []);
-  const tmp = useMemo(() => new THREE.Matrix4(), []);
   const v = useMemo(() => new THREE.Vector3(), []);
 
   useFrame((state, dt) => {
@@ -849,25 +875,76 @@ function Reindeer({ village, motion }: { village: Village; motion: boolean }) {
       const dz = Math.cos(tau * (0.8 + i * 0.07) + i) * (0.8 + i * 0.07) * (PADDOCK.d / 2 - 0.7);
       v.set(lx, 0, lz).applyMatrix4(P);
       o.position.set(v.x, meshHeight(v.x, v.z), v.z);
-      o.rotation.set(0, turn(yaws, i, village.paddock.rot + Math.atan2(dx, dz), dt), 0);
-      o.scale.setScalar(i === 4 ? 0.75 : 1); // a calf
+      // grazing: nose down, a little nibbling bob (the kit reindeer is one piece, so the whole deer dips)
+      o.rotation.set(graze * (0.2 + Math.sin(t * 3 + ph) * 0.025), turn(yaws, i, village.paddock.rot + Math.atan2(dx, dz), dt), 0, "YXZ");
+      o.scale.setScalar(i === 4 ? 0.7 : 0.95); // a calf
       o.updateMatrix();
       body.current!.setMatrixAt(i, o.matrix);
-      neck.makeRotationX(0.15 + graze * 1.05 + Math.sin(t * 3 + ph) * 0.04 * graze).setPosition(0, 0.68, 0.3);
-      head.current!.setMatrixAt(i, tmp.multiplyMatrices(o.matrix, neck));
     }
     body.current!.instanceMatrix.needsUpdate = true;
-    head.current!.instanceMatrix.needsUpdate = true;
   });
 
   return (
     <>
-      <instancedMesh ref={body} args={[geos.body, undefined, N]} castShadow frustumCulled={false} raycast={() => null}>
-        <meshStandardMaterial vertexColors roughness={0.9} />
-      </instancedMesh>
-      <instancedMesh ref={head} args={[geos.head, undefined, N]} castShadow frustumCulled={false} raycast={() => null}>
-        <meshStandardMaterial vertexColors roughness={0.9} />
-      </instancedMesh>
+      <instancedMesh ref={body} args={[kit.geo.reindeer, kit.mat, N]} castShadow frustumCulled={false} raycast={() => null} />
+    </>
+  );
+}
+
+/* ───────────────────────── toy train round the tree ───────────────────────── */
+
+const TRACK = 1.95;
+const CARS = [
+  ["train-locomotive", 0.67],
+  ["train-tender", 0.34],
+  ["train-wagon", 0.72],
+  ["train-wagon-logs", 0.72],
+  ["train-wagon", 0.72],
+] as const;
+
+function ToyTrain({ motion }: { motion: boolean }) {
+  const kit = useKit();
+  const refs = useRef<(THREE.Mesh | null)[]>([]);
+  const rails = useGeometry(() => {
+    const b = new Builder();
+    const I = new THREE.Matrix4();
+    for (const r of [TRACK - 0.075, TRACK + 0.075]) b.add(new THREE.TorusGeometry(r, 0.012, 5, 160), b.at(I, 0, meshHeight(r, 0) + 0.035, 0, Math.PI / 2), "#9aa6b8");
+    for (let a = 0; a < Math.PI * 2; a += 0.065) {
+      const x = Math.cos(a) * TRACK;
+      const z = Math.sin(a) * TRACK;
+      b.add(new THREE.BoxGeometry(0.24, 0.02, 0.05), b.at(I, x, meshHeight(x, z) + 0.012, z, 0, -a), "#6b4428");
+    }
+    return mergeGeometries(b.solid)!;
+  });
+  // cumulative arc offsets (radians behind the locomotive's centre)
+  const offs = useMemo(() => {
+    let acc = 0;
+    return CARS.map(([, len], i) => {
+      if (i) acc += (CARS[i - 1][1] / 2 + 0.04 + len / 2) / TRACK;
+      return acc;
+    });
+  }, []);
+  useFrame((state) => {
+    const t = motion ? state.clock.elapsedTime : 0;
+    const head = t * 0.22 + 0.6;
+    CARS.forEach((_, i) => {
+      const m = refs.current[i];
+      if (!m) return;
+      const a = head - offs[i];
+      const x = Math.cos(a) * TRACK;
+      const z = Math.sin(a) * TRACK;
+      m.position.set(x, meshHeight(x, z) + 0.04 + (motion ? Math.abs(Math.sin(t * 11 + i)) * 0.004 : 0), z);
+      m.rotation.set(0, -a - Math.PI / 2, 0); // model's +x along the direction of travel
+    });
+  });
+  return (
+    <>
+      <mesh geometry={rails} receiveShadow raycast={() => null}>
+        <meshStandardMaterial vertexColors roughness={0.6} metalness={0.2} />
+      </mesh>
+      {CARS.map(([name], i) => (
+        <mesh key={i} ref={(m) => void (refs.current[i] = m)} geometry={kit.geo[name]} material={kit.mat} castShadow raycast={() => null} />
+      ))}
     </>
   );
 }
@@ -932,7 +1009,7 @@ function Bears({ village, motion }: { village: Village; motion: boolean }) {
   });
   return (
     <instancedMesh ref={ref} args={[geo, undefined, 3]} castShadow frustumCulled={false} raycast={() => null}>
-      <meshStandardMaterial vertexColors roughness={0.95} emissive="#b8d2f2" emissiveIntensity={0.05} />
+      <meshStandardMaterial vertexColors roughness={0.95} emissive="#b8d2f2" emissiveIntensity={0.05} flatShading />
     </instancedMesh>
   );
 }

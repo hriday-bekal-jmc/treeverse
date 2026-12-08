@@ -32,3 +32,24 @@
 - Found → hop + spin + sparkle burst, he keeps waving; a card shows the time and "Hide him again" (new spot).
 - `?santa=<seed>` pins the spot (used by the GPU probe; could later power "shared hunts").
 - Later (with auth/backend): record finds per person, leaderboard, daily spawn.
+
+## Kenney Holiday Kit (models)
+- **Source / licence:** Kenney "Holiday Kit" 2.0, CC0 (credit "Kenney, www.kenney.nl" appreciated, not required).
+  GLBs + the shared `colormap.png` in `public/models/kenney/` (licence file alongside). The kit's FBX/OBJ,
+  previews and links live in `assets-src/kenney-holiday-kit/` (git-ignored, never shipped).
+- **Used:** modular log cabins (walls, windows, storefront windows, doors with porch, log corners, snowy roofs,
+  chimneys, half-gables + a mirrored copy), snowmen (with/without top hat), reindeer, snowy pines, lamp posts,
+  benches, sleds, snow piles, candy canes, nutcrackers, gingerbread people, presents, toy train.
+  **Kept ours:** elves, polar bears (now flat-shaded to match), hidden Santa, market stalls, paddock fence.
+- **Performance:**
+  - All static kit pieces merge into one tinted mesh (each cabin gets its own wood tone). Pines are a second mesh.
+  - Moving things are instanced.
+  - Geometry is built once and shared by the landing and viewer canvases.
+- **Loading:**
+  - The town mounts on idle, so first paint and taps don't queue behind it.
+  - Its shaders compile in the background on a hidden layer. Both the opaque and fading program variants are
+    compiled, because "transparent" is part of three's program key. Then it fades in.
+  - A model that fails to load drops the scenery, never the page (error boundary).
+- **Software GPUs** (SwiftShader/llvmpipe) are detected and get the low tier: no shadows, a third of the forest.
+- **Gotcha hit:** the folder was `public/Models`. The dev server matched `/models/...` case-insensitively on Windows,
+  but `next start` didn't, so every model 404'd and the page crashed. Keep asset paths lowercase.

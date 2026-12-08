@@ -18,7 +18,7 @@ export const WORLD = {
 
 // angles around the tree (0 = +x, +π/2 = +z toward the default camera). Behind the tree is -π/2.
 export const POND = { angle: -Math.PI / 2 - 0.8, radius: 13, size: 2.4 };
-export const PADDOCK = { angle: -Math.PI / 2 + 0.78, radius: 14, w: 5.6, d: 4.2 };
+export const PADDOCK = { angle: -Math.PI / 2 + 1.0, radius: 16, w: 5.6, d: 4.2 };
 export const CAROL = { angle: -Math.PI / 2 - 0.6, radius: 6.1 };
 
 /** 0..1 village liveliness: builds up through December, busiest 15–18 Dec, then settles. */
@@ -159,7 +159,13 @@ export type Hut = {
   wall: string;
   seed: number;
   kind: "house" | ShopKind | "workshop" | "stable";
+  /** Kenney cabin: cells along the front (each cell is `S` m; always 2 cells deep) */
+  cells: number;
+  S: number;
 };
+
+/** footprint of a kit cabin of n cells at scale S: log corners stick out 0.2 cells, eaves 0.28 cells */
+export const cabinSize = (cells: number, S: number) => ({ w: (cells + 0.4) * S, d: 2.56 * S, h: S });
 export type Stall = { x: number; z: number; rot: number; kind: "gingerbread" | "cocoa" | "ornaments" };
 /** a spot in front of a counter or shop window where shoppers gather */
 export type Front = { x: number; z: number; rot: number; w: number };
@@ -178,7 +184,8 @@ export type Villager = {
 };
 export type Elf = { role: "haul" | "hammer" | "wrap"; seed: number; b: number; c: number; speed: number; hat: string; gift: string };
 
-const WALLS = ["#8a2b2b", "#2e5240", "#5a3a26", "#d9cbb0", "#2c4a6e", "#7a2430", "#4a3222"];
+/** wood tints multiplied over the kit's log texture, so neighbouring cabins differ */
+const WALLS = ["#ffffff", "#f0c8b8", "#c8d2e0", "#ffe2c0", "#d0dcc4", "#e8c0c0", "#b8a89a"];
 export const ACCENTS = ["#c8323c", "#2f7a4f", "#e8c27a", "#8fc3ec", "#f4f1ea", "#b8323a"];
 const ROLES: Villager["role"][] = ["walk", "shop", "plaza", "skate", "carry", "carol", "build", "walk", "shop", "carry", "plaza", "skate", "carol", "walk"];
 const SHOPS: ShopKind[] = ["bakery", "toys", "cocoa", "gifts"];
@@ -212,14 +219,13 @@ export function buildVillage(seed = 2025, maxVillagers = 48, maxElves = 18) {
   {
     const st = STREETS[0];
     const e = streetAt(st, st.length);
-    const w = 6.4;
-    const d = 4.4;
-    huts.push({ x: e.x + e.tx * (d / 2 + 0.6), z: e.z + e.tz * (d / 2 + 0.6), rot: facing(-e.tx, -e.tz), w, d, h: 3, wall: "#7a2430", seed: 77, kind: "workshop" });
+    const { w, d, h } = cabinSize(4, 2);
+    huts.push({ x: e.x + e.tx * (d / 2 + 0.6), z: e.z + e.tz * (d / 2 + 0.6), rot: facing(-e.tx, -e.tz), w, d, h, wall: "#f0c8b8", seed: 77, kind: "workshop", cells: 4, S: 2 });
   }
   // stable beside the paddock, door toward the paddock
   {
     const [sx, sz] = polar(PADDOCK.angle + 0.02, PADDOCK.radius + PADDOCK.d / 2 + 2.4);
-    huts.push({ x: sx, z: sz, rot: faceCenter(sx, sz), w: 3.8, d: 2.8, h: 2.1, wall: "#6b2a22", seed: 78, kind: "stable" });
+    huts.push({ x: sx, z: sz, rot: faceCenter(sx, sz), ...cabinSize(3, 1.3), wall: "#e8a890", seed: 78, kind: "stable", cells: 3, S: 1.3 });
   }
 
   // lots along both sides of every street, fronts facing the street; shops first on the main street, stalls on the market lane
@@ -230,9 +236,12 @@ export function buildVillage(seed = 2025, maxVillagers = 48, maxElves = 18) {
       while (s < st.length - 2) {
         const shop = k === 0 && n < 2 ? SHOPS[(side < 0 ? 0 : 2) + n] : null;
         const stall = k === 1 && side > 0 && n < 4;
-        const w = stall ? 2.2 : shop ? 3.0 + r() * 0.3 : 2.3 + r() * 1.0;
-        const d = stall ? 1.3 : shop ? 2.4 : 2.0 + r() * 0.7;
-        const h = shop ? 2.0 : 1.6 + r() * 0.5;
+        const cells = shop ? 3 : r() < 0.45 ? 3 : 2;
+        const S = shop ? 1.4 : 1.25 + r() * 0.2;
+        const cab = cabinSize(cells, S);
+        const w = stall ? 2.2 : cab.w;
+        const d = stall ? 1.3 : cab.d;
+        const h = cab.h;
         const p = streetAt(st, s + w / 2);
         const nx = -p.tz * side;
         const nz = p.tx * side;
@@ -246,7 +255,7 @@ export function buildVillage(seed = 2025, maxVillagers = 48, maxElves = 18) {
             stalls.push({ x, z, rot, kind: (["gingerbread", "cocoa", "ornaments"] as const)[n % 3] });
             fronts.push({ x, z, rot, w: 1.6 });
           } else {
-            huts.push({ x, z, rot, w, d, h, wall: shop ? ["#7a2430", "#2e5240", "#5a3a26", "#2c4a6e"][SHOPS.indexOf(shop)] : WALLS[Math.floor(r() * WALLS.length)], seed: Math.floor(r() * 1e6), kind: shop ?? "house" });
+            huts.push({ x, z, rot, w, d, h, wall: WALLS[Math.floor(r() * WALLS.length)], seed: Math.floor(r() * 1e6), kind: shop ?? "house", cells, S });
             if (shop) fronts.push({ x, z, rot, w: w * 0.7 });
           }
           n++;
@@ -260,10 +269,10 @@ export function buildVillage(seed = 2025, maxVillagers = 48, maxElves = 18) {
   const cr = rng(seed + 3);
   for (let i = 0, kept = 0; i < 60 && kept < 12; i++) {
     const [x, z] = polar(cr() * Math.PI * 2, 10 + cr() * 14);
-    const w = 2.1 + cr() * 0.8;
-    const d = 1.9 + cr() * 0.6;
-    if (!free(x, z, footprint({ w, d }) + 0.4)) continue;
-    huts.push({ x, z, rot: faceCenter(x, z) + (cr() - 0.5) * 0.6, w, d, h: 1.5 + cr() * 0.4, wall: WALLS[Math.floor(cr() * WALLS.length)], seed: Math.floor(cr() * 1e6), kind: "house" });
+    const S = 1.2 + cr() * 0.15;
+    const cab = cabinSize(2, S);
+    if (!free(x, z, footprint(cab) + 0.4)) continue;
+    huts.push({ x, z, rot: faceCenter(x, z) + (cr() - 0.5) * 0.6, ...cab, wall: WALLS[Math.floor(cr() * WALLS.length)], seed: Math.floor(cr() * 1e6), kind: "house", cells: 2, S });
     kept++;
   }
 
