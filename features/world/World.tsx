@@ -3,7 +3,7 @@
 // The world around the tree: drifted snow with glitter and footprints, a North Pole town of streets, shops,
 // Santa's workshop and a reindeer paddock that gets busier through Advent (peak 15–18 Dec), chimney smoke,
 // elves, reindeer, polar bears, Santa's flyover, low fog and close-up bokeh flakes.
-import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -44,7 +44,7 @@ const BULBS = ["#ffd59a", "#ff6b6b", "#8fd3ff", "#9df0b0", "#e8c27a"];
 type U = { value: number };
 type Shared = { uTime: U; uScale: U; uLit: U; uVillage: U };
 
-export function World({ mode, motion, low }: { mode: "hero" | "explore"; motion: boolean; low: boolean }) {
+export function World({ mode, motion, low, town, onReady }: { mode: "hero" | "explore"; motion: boolean; low: boolean; town: boolean; onReady: () => void }) {
   const village = useMemo(() => (VILLAGE ??= buildVillage()), []);
   const act = useMemo(() => activity(adventDay(new Date(), demoEvent.timezone)), []);
   const shared = useMemo<Shared>(
@@ -52,6 +52,9 @@ export function World({ mode, motion, low }: { mode: "hero" | "explore"; motion:
     [act],
   );
   const scene = useThree((s) => s.scene);
+  useEffect(() => {
+    if (!town) onReady();
+  }, [town, onReady]);
 
   useEffect(() => {
     // distance haze: the village and hills melt into the night instead of ending at a hard edge
@@ -69,29 +72,16 @@ export function World({ mode, motion, low }: { mode: "hero" | "explore"; motion:
     shared.uLit.value = 0.15 + 0.85 * lit;
   });
 
-  // the Kenney town (40 models, merged geometry) waits until the page is idle, so first paint and taps never
-  // queue behind it; then it fades in rather than popping
-  const [scenery, setScenery] = useState(false);
-  useEffect(() => {
-    const go = () => setScenery(true);
-    if ("requestIdleCallback" in window) {
-      const id = requestIdleCallback(go, { timeout: 2500 });
-      return () => cancelIdleCallback(id);
-    }
-    const id = setTimeout(go, 800);
-    return () => clearTimeout(id);
-  }, []);
-
   return (
     <>
       <Ground shared={shared} />
       <Footprints shared={shared} />
       <Pond village={village} />
       <Bears village={village} motion={motion} />
-      {scenery && (
-        <Optional>
+      {/* the Kenney town loads behind the loading screen (Stage); it reports ready once its shaders are compiled */}
+      {town && <Optional onFail={onReady}>
           <Suspense fallback={null}>
-            <FadeIn shared={shared} target={0.25 + 0.75 * act} motion={motion}>
+            <FadeIn shared={shared} target={0.25 + 0.75 * act} motion={motion} onReady={onReady}>
               <Town village={village} shared={shared} low={low} />
               <Pines village={village} low={low} />
               <Villagers village={village} count={villagerCount(act, low)} motion={motion} />
@@ -100,8 +90,7 @@ export function World({ mode, motion, low }: { mode: "hero" | "explore"; motion:
               <ToyTrain motion={motion} mode={mode} />
             </FadeIn>
           </Suspense>
-        </Optional>
-      )}
+      </Optional>}
       <Santa shared={shared} motion={motion} />
       <Fog shared={shared} layers={low ? 1 : 3} />
       {motion && !low && <Bokeh shared={shared} />}
@@ -111,13 +100,14 @@ export function World({ mode, motion, low }: { mode: "hero" | "explore"; motion:
 }
 
 /** The town is scenery: if a model fails to load, drop it and keep the tree (never the whole page). */
-class Optional extends Component<{ children: ReactNode }, { failed: boolean }> {
+class Optional extends Component<{ children: ReactNode; onFail: () => void }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
   }
   componentDidCatch(e: unknown) {
     console.warn("[treeverse] scenery failed to load; showing the tree without it", e);
+    this.props.onFail();
   }
   render() {
     return this.state.failed ? null : this.props.children;
@@ -127,9 +117,9 @@ class Optional extends Component<{ children: ReactNode }, { failed: boolean }> {
 /**
  * Brings freshly loaded scenery in without a hitch: its shaders compile in the background first (ANGLE/D3D
  * compiles slowly; doing it on first draw froze the page ~1.5 s), hidden on a layer the camera doesn't render.
- * Then lit materials fade 0→1 and the window/lamp glow ramps up with them.
+ * Then lit materials fade 0→1 and the window/lamp glow ramps up with them; onReady fires once that's done.
  */
-function FadeIn({ shared, target, motion, children }: { shared: Shared; target: number; motion: boolean; children: ReactNode }) {
+function FadeIn({ shared, target, motion, onReady, children }: { shared: Shared; target: number; motion: boolean; onReady: () => void; children: ReactNode }) {
   const group = useRef<THREE.Group>(null);
   const { gl, camera, scene } = useThree();
   const t0 = useRef(-1);
@@ -181,6 +171,9 @@ function FadeIn({ shared, target, motion, children }: { shared: Shared; target: 
       m.opacity = k;
     });
     done.current = k >= 1;
+    // report only after the fade: the switch back to opaque links new programs (the composer renders into a
+    // target, so compileAsync above can't build those exact variants), and that should happen under the loader
+    if (done.current) onReady();
   });
   return <group ref={group}>{children}</group>;
 }

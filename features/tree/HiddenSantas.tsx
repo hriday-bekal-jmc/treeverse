@@ -47,7 +47,12 @@ function Santa({ spot, motion }: { spot: SantaSpot; motion: boolean }) {
   }, [burstColors]);
   const o = useMemo(() => new THREE.Object3D(), []);
 
+  // only drawn when you're near enough to spot him (each Santa is ~20 draw calls; ten of them add up on phones)
+  const near = spot.id <= 5 ? 4.5 : 28; // 1–5 hide inside the foliage: invisible from further out anyway
+  const at = useMemo(() => new THREE.Vector3(...spot.position), [spot]);
   useFrame((state) => {
+    if (root.current) root.current.visible = state.camera.position.distanceTo(at) < near;
+    if (!root.current?.visible) return;
     const t = motion ? state.clock.elapsedTime : 0;
     const age = foundAt === null ? -1 : (performance.now() - foundAt) / 1000;
     if (!root.current || !body.current || !head.current || !wave.current || !lantern.current || !burst.current) return;

@@ -59,3 +59,6 @@ export function skipIntro() {
 }
 
 export const effectiveTier = (s: Pick<Viewer, "quality" | "tier">) => (s.quality === "auto" ? s.tier : s.quality);
+
+/** Phones and tablets: same look, lighter on the GPU (no shadow maps, lower pixel ratio, cheaper bloom, fewer points). */
+export const isTouch = () => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;

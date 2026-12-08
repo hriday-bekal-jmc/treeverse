@@ -1,14 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { CameraControls, CameraControlsImpl, Environment, Lightformer, PerformanceMonitor } from "@react-three/drei";
+import { CameraControls, CameraControlsImpl, Environment, Lightformer, PerformanceMonitor, useProgress } from "@react-three/drei";
 import { Bloom, EffectComposer, ToneMapping, Vignette } from "@react-three/postprocessing";
 import { ToneMappingMode } from "postprocessing";
 import { useReducedMotion } from "motion/react";
 import * as THREE from "three";
 import { Atmosphere, Tree, anchorByKey, scrollProgress } from "./Tree";
-import { effectiveTier, useViewer } from "@/stores/viewer";
+import { effectiveTier, isTouch, useViewer } from "@/stores/viewer";
 import { introSeconds, introState } from "./intro";
 import { World } from "@/features/world/World";
 import { HiddenSantas } from "./HiddenSantas";
@@ -16,12 +16,18 @@ import { WORLD } from "@/features/world/village";
 
 export type SceneMode = "hero" | "explore";
 
-type Props = { mode: SceneMode; active: boolean; onReady: () => void; onLost: () => void };
+/** What the loading screen waits for. `files` = model downloads (loaded, total). */
+export type Boot = { created: boolean; files: [number, number]; frame: boolean; warm: boolean; town: boolean };
+export type BootEvent = Partial<Boot>;
 
-export default function Scene({ mode, active, onReady, onLost }: Props) {
+type Props = { mode: SceneMode; active: boolean; onBoot: (e: BootEvent) => void; onLost: () => void };
+
+export default function Scene({ mode, active, onBoot, onLost }: Props) {
   const motion = !useReducedMotion();
   const tier = useViewer(effectiveTier);
   const set = useViewer((s) => s.set);
+  const [software, setSoftware] = useState(false);
+  const townReady = useCallback(() => onBoot({ town: true }), [onBoot]);
 
   useEffect(() => {
     const nav = navigator as Navigator & { deviceMemory?: number };
@@ -29,8 +35,8 @@ export default function Scene({ mode, active, onReady, onLost }: Props) {
     if (weak) set({ tier: "low" }); // only ever downgrade: onCreated may already have found a software renderer
   }, [set]);
 
-  const mobile = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
-  const maxDpr = tier === "low" ? 1.25 : mobile ? 1.5 : 2;
+  const mobile = isTouch();
+  const maxDpr = tier === "low" ? 1.25 : mobile ? 1.35 : 2;
 
   return (
     <Canvas
@@ -38,24 +44,29 @@ export default function Scene({ mode, active, onReady, onLost }: Props) {
       dpr={[1, maxDpr]}
       camera={{ position: [0, 5.5, 15], fov: 36, near: 0.1, far: 120 }}
       gl={{ antialias: tier === "low", powerPreference: "high-performance", alpha: false }}
-      shadows={tier === "high" ? "soft" : false}
+      shadows={tier === "high" && !mobile ? "soft" : false}
       onCreated={({ gl }) => {
         // no real GPU (SwiftShader / llvmpipe): everything rasterises on the CPU, so take the light path
         const ctx = gl.getContext();
         const info = ctx.getExtension("WEBGL_debug_renderer_info");
         const name = String(ctx.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : ctx.RENDERER));
-        if (/swiftshader|llvmpipe|software/i.test(name)) set({ tier: "low" });
+        if (/swiftshader|llvmpipe|software/i.test(name)) {
+          set({ tier: "low" });
+          setSoftware(true); // compiling the town's lit shaders on the CPU freezes the page for half a minute
+        }
         gl.domElement.addEventListener("webglcontextlost", (e) => {
           e.preventDefault();
           onLost();
         });
-        requestAnimationFrame(onReady);
+        onBoot({ created: true });
+        requestAnimationFrame(() => onBoot({ frame: true }));
       }}
       aria-hidden
     >
       <color attach="background" args={["#01040d"]} />
       <PerformanceMonitor onDecline={() => useViewer.getState().quality === "auto" && set({ tier: "low" })} />
-      <Lighting mode={mode} shadows={tier === "high"} />
+      <Lighting mode={mode} shadows={tier === "high" && !mobile} />
+      <BootReport onBoot={onBoot} />
       <Environment resolution={128} frames={1}>
         <Lightformer form="ring" intensity={3} color="#eaf3ff" position={[0, 5, -3]} scale={4} />
         <Lightformer form="rect" intensity={2} color="#ffd48a" position={[-5, 2, 0]} rotation-y={Math.PI / 2} scale={[6, 2, 1]} />
@@ -66,12 +77,12 @@ export default function Scene({ mode, active, onReady, onLost }: Props) {
       {mode === "explore" && <HiddenSantas motion={motion} />}
       <Atmosphere motion={motion} mode={mode} />
       {/* the town streams in (Kenney models) without ever holding up the tree */}
-      <World mode={mode} motion={motion} low={tier === "low"} />
+      <World mode={mode} motion={motion} low={tier === "low"} town={!software} onReady={townReady} />
 
       {mode === "hero" ? <HeroRig motion={motion} /> : <ExploreRig motion={motion} />}
 
       {tier === "high" && (
-        <EffectComposer multisampling={4}>
+        <EffectComposer multisampling={mobile ? 0 : 4}>
           <Bloom mipmapBlur luminanceThreshold={1} luminanceSmoothing={0.3} intensity={0.9} radius={0.7} />
           <Vignette offset={0.22} darkness={0.75} />
           <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
@@ -79,6 +90,28 @@ export default function Scene({ mode, active, onReady, onLost }: Props) {
       )}
     </Canvas>
   );
+}
+
+/** Tells the loading screen how the downloads are going, and pre-compiles every shader once the first frame is up,
+ *  so nothing stutters after the loading screen lifts. */
+function BootReport({ onBoot }: { onBoot: (e: BootEvent) => void }) {
+  const loaded = useProgress((s) => s.loaded);
+  const total = useProgress((s) => s.total);
+  const { gl, scene, camera } = useThree();
+  useEffect(() => onBoot({ files: [loaded, total] }), [loaded, total, onBoot]);
+  useEffect(() => {
+    let alive = true;
+    const id = requestAnimationFrame(() => {
+      gl.compileAsync(scene, camera)
+        .catch(() => {})
+        .then(() => alive && onBoot({ warm: true }));
+    });
+    return () => {
+      alive = false;
+      cancelAnimationFrame(id);
+    };
+  }, [gl, scene, camera, onBoot]);
+  return null;
 }
 
 /** Scene lights; during the entrance they come up with the light sweep (tree starts as a dark silhouette). */

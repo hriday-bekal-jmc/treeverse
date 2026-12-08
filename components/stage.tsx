@@ -1,10 +1,10 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
-import { useReducedMotion } from "motion/react";
+import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { skipIntro, useViewer } from "@/stores/viewer";
-import type { SceneMode } from "@/features/tree/Scene";
+import type { Boot, BootEvent, SceneMode } from "@/features/tree/Scene";
 import { Flake } from "./flake";
 import { seedFromText } from "@/features/tree/snowflake";
 
@@ -52,20 +52,37 @@ function hasWebGL() {
   }
 }
 
-/** Fixed 3D stage. Poster first; scene fades in once the first frame is up.
+const NO_BOOT: Boot = { created: false, files: [0, 0], frame: false, warm: false, town: false };
+const BOOT_TIMEOUT = 15_000; // never hold people at the loading screen longer than this
+
+/** Fixed 3D stage. Poster first, then a loading screen that waits for everything (code, models, compiled shaders,
+ *  the town) so nothing pops in or stutters once it lifts; the entrance starts after it.
  *  Next keeps visited pages alive but hidden (React Activity): effects clean up on hide and re-run on show,
  *  while the canvas itself survives. So canvas state is per-stage (not global), and a hidden stage stops rendering. */
 export function Stage({ mode, fallback }: { mode: SceneMode; fallback?: ReactNode }) {
   const [gl, setGl] = useState<"checking" | "ok" | "none">("checking");
-  const [ready, setReady] = useState(false);
+  const [{ boot, progress }, setBoot] = useState({ boot: NO_BOOT, progress: 0 });
+  const [timedOut, setTimedOut] = useState(false);
   const [lost, setLost] = useState(false);
   const [active, setActive] = useState(true);
   const reduce = useReducedMotion();
+  const ready = (boot.frame && boot.warm && boot.town) || timedOut;
   const intro = mode === "explore" && gl === "ok" && !reduce && !lost;
+  const onBoot = useCallback(
+    (e: BootEvent) =>
+      setBoot((s) => {
+        const boot = { ...s.boot, ...e };
+        // never goes backwards (the file count can grow while models are discovered)
+        return { boot, progress: Math.max(s.progress, bootProgress(boot)) };
+      }),
+    [],
+  );
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot capability probe, browser-only
     setGl(hasWebGL() ? "ok" : "none");
+    const t = setTimeout(() => setTimedOut(true), BOOT_TIMEOUT);
+    return () => clearTimeout(t);
   }, []);
 
   useLayoutEffect(() => {
@@ -74,7 +91,7 @@ export function Stage({ mode, fallback }: { mode: SceneMode; fallback?: ReactNod
     return () => setActive(false);
   }, []);
 
-  // the entrance plays every time you step into the tree; held at t=0 until the first frame
+  // the entrance plays every time you step into the tree; held at t=0 until loading is done
   useEffect(() => {
     if (!intro) return;
     const v = useViewer.getState();
@@ -87,23 +104,74 @@ export function Stage({ mode, fallback }: { mode: SceneMode; fallback?: ReactNod
   }, [intro, ready]);
 
   return (
-    <div className="fixed inset-0" onPointerDown={skipIntro}>
-      <Poster />
-      {gl === "ok" && !lost && (
-        <div className={`absolute inset-0 transition-opacity duration-[1600ms] ease-out ${ready ? "opacity-100" : "opacity-0"}`}>
-          <Scene mode={mode} active={active} onReady={() => setReady(true)} onLost={() => setLost(true)} />
+    <>
+      <div className="fixed inset-0" onPointerDown={skipIntro}>
+        <Poster />
+        {gl === "ok" && !lost && (
+          <div className={`absolute inset-0 transition-opacity duration-[1600ms] ease-out ${ready ? "opacity-100" : "opacity-0"}`}>
+            <Scene mode={mode} active={active} onBoot={onBoot} onLost={() => setLost(true)} />
+          </div>
+        )}
+        {(gl === "none" || lost) && fallback}
+        {lost && mode === "explore" && (
+          <div role="alert" className="glass absolute left-1/2 top-24 z-20 w-[min(92vw,26rem)] -translate-x-1/2 rounded-2xl p-5 text-sm">
+            <p className="font-medium">The 3D view stopped (graphics memory was reclaimed).</p>
+            <p className="mt-1 text-snow-dim">Reload to bring it back, or keep using the branch list.</p>
+            <button onClick={() => location.reload()} className="mt-4 h-11 rounded-full bg-snow px-5 font-medium text-night">
+              Reload 3D view
+            </button>
+          </div>
+        )}
+      </div>
+      <AnimatePresence>{gl !== "none" && !lost && !ready && <Loader key="loader" boot={boot} progress={progress} />}</AnimatePresence>
+    </>
+  );
+}
+
+/** Loading screen: the team snowflake cutting itself out, a progress bar fed by real downloads, and what's happening. */
+function bootProgress(b: Boot) {
+  const [loaded, total] = b.files;
+  const p = 0.06 + (b.created ? 0.12 : 0) + 0.52 * (total > 0 ? loaded / total : 0) + (b.frame ? 0.1 : 0) + (b.warm ? 0.1 : 0) + (b.town ? 0.1 : 0);
+  return Math.min(p, 1);
+}
+
+function Loader({ boot, progress }: { boot: Boot; progress: number }) {
+  const [loaded, total] = boot.files;
+  const filesDone = boot.created && total > 0 && loaded >= total;
+  const pct = Math.round(Math.max(progress, 0.06) * 100);
+  const status = !boot.created
+    ? "Unwrapping the tree"
+    : !filesDone
+      ? `Building the town${total ? ` · ${loaded}/${total}` : ""}`
+      : !boot.frame || !boot.warm
+        ? "Hanging the lights"
+        : "Waking the snowmen";
+  return (
+    <motion.div
+      role="status"
+      aria-label={`Loading, ${pct}%`}
+      initial={{ opacity: 1 }}
+      exit={{ opacity: 0, scale: 1.04, filter: "blur(10px)", transition: { duration: 1, ease: [0.16, 1, 0.3, 1] } }}
+      className="fixed inset-0 z-[60] grid place-items-center bg-[radial-gradient(ellipse_at_50%_40%,#0d2140,#01040d_70%)] text-snow"
+    >
+      <div className="flex flex-col items-center px-6 text-center">
+        <div className="relative grid size-36 place-items-center">
+          <div className="absolute inset-0 animate-pulse rounded-full bg-[radial-gradient(closest-side,rgb(191_224_255/0.35),transparent)]" />
+          <div className="size-28 animate-[spin_14s_linear_infinite] text-snow drop-shadow-[0_0_18px_rgb(214_236_255/0.9)]">
+            <Flake seed={TEAM_SEED} draw className="size-full" />
+          </div>
         </div>
-      )}
-      {(gl === "none" || lost) && fallback}
-      {lost && mode === "explore" && (
-        <div role="alert" className="glass absolute left-1/2 top-24 z-20 w-[min(92vw,26rem)] -translate-x-1/2 rounded-2xl p-5 text-sm">
-          <p className="font-medium">The 3D view stopped (graphics memory was reclaimed).</p>
-          <p className="mt-1 text-snow-dim">Reload to bring it back, or keep using the branch list.</p>
-          <button onClick={() => location.reload()} className="mt-4 h-11 rounded-full bg-snow px-5 font-medium text-night">
-            Reload 3D view
-          </button>
+        <p className="mt-8 font-display text-4xl tracking-tight">Team Snowflake</p>
+        <div className="mt-6 h-[3px] w-56 overflow-hidden rounded-full bg-snow/10">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-ice via-snow to-gold transition-[width] duration-700 ease-out"
+            style={{ width: `${pct}%` }}
+          />
         </div>
-      )}
-    </div>
+        <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.22em] text-snow-dim">
+          {status} · {pct}%
+        </p>
+      </div>
+    </motion.div>
   );
 }

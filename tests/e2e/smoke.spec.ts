@@ -1,7 +1,15 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+// the 3D pages sit behind a loading screen until models and shaders are ready; on CI's software GPU that runs to
+// its 15 s cap, so wait for it like a person would and give each test room for it
+test.describe.configure({ timeout: 60_000 });
+async function open(page: Page, url: string) {
+  await page.goto(url);
+  await page.getByRole("status", { name: /^Loading/ }).waitFor({ state: "detached", timeout: 25_000 });
+}
 
 test("landing: team name, leaderboard, and the way in", async ({ page }) => {
-  await page.goto("/");
+  await open(page, "/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveAccessibleName("Team Snowflake");
   await expect(page.getByRole("heading", { name: "Leaderboard" })).toBeVisible();
   // CI builds without the game server: the board says so instead of pretending
@@ -14,7 +22,7 @@ test("landing: team name, leaderboard, and the way in", async ({ page }) => {
 });
 
 test("tree page asks for a name; without a server you can still look around", async ({ page }) => {
-  await page.goto("/e/demo");
+  await open(page, "/e/demo");
   const gate = page.getByRole("heading", { name: "Who’s there?" });
   await expect(gate).toBeVisible();
   await expect(page.getByText(/game server isn’t connected/)).toBeVisible();
@@ -28,7 +36,7 @@ test.describe("static view", () => {
   test("viewer: every branch reachable from the keyboard list", async ({
     page,
   }) => {
-    await page.goto("/e/demo");
+    await open(page, "/e/demo");
     await page.getByRole("button", { name: "Just look around" }).click();
     await page.getByRole("button", { name: "Branch list" }).click();
     const dialog = page.getByRole("dialog", { name: "Branches" });
@@ -55,7 +63,7 @@ test("unknown event renders not-found (streamed, so HTTP status stays 200)", asy
 });
 
 test("snow globe toggle reveals shake", async ({ page }) => {
-  await page.goto("/e/demo");
+  await open(page, "/e/demo");
   await page.getByRole("button", { name: "Just look around" }).click();
   await page.getByRole("button", { name: "Display settings" }).click();
   await page.getByRole("switch", { name: "Snow globe" }).click();
@@ -80,8 +88,9 @@ test("tree stays visible across back/forward (pages are kept alive by Activity);
         ? Number(getComputedStyle(c.closest(".transition-opacity")!).opacity)
         : 0;
     });
-  await page.goto("/");
+  await open(page, "/");
   await page.getByRole("link", { name: "Step inside the tree" }).click();
+  await page.getByRole("status", { name: /^Loading/ }).waitFor({ state: "detached", timeout: 25_000 });
   await page.getByRole("button", { name: "Just look around" }).click();
   await page.getByRole("button", { name: "Skip intro" }).click();
   await expect(page.getByRole("button", { name: "Branch list" })).toBeVisible();

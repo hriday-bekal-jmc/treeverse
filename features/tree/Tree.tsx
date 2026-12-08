@@ -21,7 +21,7 @@ import * as S from "./shaders";
 import { INTRO_DONE, introSeconds, introState } from "./intro";
 import { UserOrnaments } from "./Ornaments";
 import { WORLD } from "@/features/world/village";
-import { effectiveTier, useViewer, type LightMode } from "@/stores/viewer";
+import { effectiveTier, isTouch, useViewer, type LightMode } from "@/stores/viewer";
 import { adventDay, demoEvent, snowCoverage } from "@/lib/event";
 
 export const ANCHORS = buildAnchors();
@@ -178,7 +178,7 @@ export function Tree({ mode, motion }: { mode: "hero" | "explore"; motion: boole
 
   return (
     <group ref={group}>
-      <Foliage shared={shared} density={tier === "low" ? 0.55 : 1} sway={motion} />
+      <Foliage shared={shared} density={tier === "low" ? 0.55 : isTouch() ? 0.75 : 1} sway={motion} />
       <Lights shared={shared} />
       <Chain />
       <Baubles />
@@ -792,7 +792,7 @@ export function Atmosphere({ motion, mode }: { motion: boolean; mode: "hero" | "
 
   const snow = useMemo(() => {
     const r = rng(9);
-    const n = tier === "low" ? 700 : 2600;
+    const n = tier === "low" ? 700 : isTouch() ? 1500 : 2600;
     const pos = new Float32Array(n * 3);
     const rand = new Float32Array(n);
     for (let i = 0; i < n; i++) {
