@@ -6,11 +6,11 @@ const finish = /* glsl */ `
   #include <colorspace_fragment>
 `;
 
-// Entrance light sweep: uLine rises from the trunk to the top. Below it = lit, above = dark silhouette;
-// the band right at the line glows. uLine = 99 when idle (everything lit, no glow).
+// Entrance light sweep: uLine falls from the topper to the ground. Above it = lit, below = dark silhouette;
+// the band right at the line glows. uLine = -99 when idle (everything lit, no glow).
 const sweep = /* glsl */ `
   uniform float uLine;
-  float sweepLit(float y) { return 1.0 - smoothstep(uLine - 0.1, uLine + 0.12, y); }
+  float sweepLit(float y) { return smoothstep(uLine - 0.12, uLine + 0.1, y); }
   float sweepEdge(float y) { return exp(-abs(y - uLine) * 9.0); }
 `;
 
@@ -31,7 +31,7 @@ export const foliage = {
       gl_PointSize = max(1.0, aSize * uScale / -mv.z);
       vec3 n = normalize((modelMatrix * vec4(p.x, 0.5 * length(p.xz) + 0.15, p.z, 0.0)).xyz);
       float lam = max(dot(n, normalize(vec3(0.45, 0.75, 0.55))), 0.0);
-      float rim = pow(1.0 - abs(dot(n, normalize(-mv.xyz))), 3.0);
+      float rim = pow(max(1.0 - abs(dot(n, normalize(-mv.xyz))), 0.0), 3.0);
       vShade = 0.3 + 0.85 * lam + 0.18 * rim * aTip;
       vWarm = (1.0 - aTip) * 0.9;
       vColor = color;
@@ -62,10 +62,10 @@ export const foliage = {
 export const bulbs = {
   vertex: /* glsl */ `
     attribute float aPhase;
-    uniform float uTime, uScale, uTwinkle, uSize;
+    attribute float aStrand; // 0 at the bottom end of the wire .. 1 at the top end
+    uniform float uTime, uScale, uTwinkle, uSize, uStrand;
     varying vec3 vColor;
     varying float vI;
-    ${sweep}
     void main() {
       vec4 mv = modelViewMatrix * vec4(position, 1.0);
       gl_Position = projectionMatrix * mv;
@@ -75,7 +75,9 @@ export const bulbs = {
       float coverage = clamp(px / 4.0, 0.0, 1.0); // keep energy constant when clamped
       float tw = sin(uTime * (0.35 + aPhase * 0.5) + aPhase * 40.0);
       vI = mix(1.0, 0.86 + 0.14 * tw, uTwinkle) * coverage;
-      vI *= sweepLit(position.y) * (1.0 + 1.6 * sweepEdge(position.y)); // each bulb pops on as the line passes
+      // entrance: current runs down the wire from the top end; bulbs switch on in order, the head flares
+      float head = 1.0 - uStrand * 1.06;
+      vI *= smoothstep(head - 0.002, head + 0.002, aStrand) * (1.0 + 2.2 * exp(-abs(aStrand - head) * 90.0));
       vColor = color;
     }`,
   fragment: /* glsl */ `
@@ -236,6 +238,24 @@ export const tufts = {
     }`,
 };
 
+/** Soft ice ring that expands from the topper when it lands (and on the finale return). */
+export const ring = {
+  vertex: /* glsl */ `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragment: /* glsl */ `
+    uniform float uAge;
+    varying vec2 vUv;
+    void main() {
+      float d = length(vUv - 0.5) * 2.0;
+      float r = 1.0 - exp(-uAge * 2.4);
+      float fade = exp(-uAge * 1.5) * step(uAge, 4.0);
+      float k = (d - r) * 11.0; // square by hand: a negative base to a power is undefined in GLSL (NaN on D3D)
+      float a = (exp(-k * k) * 0.9 + exp(-d * d * 14.0) * 0.5 * exp(-uAge * 5.0)) * fade;
+      gl_FragColor = vec4(mix(vec3(0.75, 0.88, 1.0), vec3(1.0, 0.86, 0.6), 0.25 * d) * a, a);
+    }`,
+};
+
 export const glass = {
   vertex: /* glsl */ `
     varying vec3 vN, vV;
@@ -248,7 +268,7 @@ export const glass = {
   fragment: /* glsl */ `
     varying vec3 vN, vV;
     void main() {
-      float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 3.0);
+      float f = pow(max(1.0 - abs(dot(normalize(vN), normalize(vV))), 0.0), 3.0);
       // fake window reflection streak
       float streak = smoothstep(0.55, 0.75, vN.y) * smoothstep(0.1, 0.5, -vN.x) * 0.5;
       vec3 col = vec3(0.78, 0.9, 1.0) * (f * 0.9 + streak);

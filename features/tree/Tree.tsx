@@ -100,8 +100,10 @@ type Shared = {
   presence: { value: number };
   /** seconds since the gold sparkle burst; large = idle */
   burst: { value: number };
-  /** entrance light-sweep height (99 = idle) */
+  /** entrance light-sweep height; lit above it (-99 = idle) */
   uLine: { value: number };
+  /** entrance garland progress 0..1, top end of the wire first */
+  uStrand: { value: number };
   /** entrance: 0 = topper big in front of the camera .. 1 = home on the tree */
   fly: { value: number };
 };
@@ -122,7 +124,8 @@ export function Tree({ mode, motion }: { mode: "hero" | "explore"; motion: boole
       uCoverage: { value: 0.3 },
       presence: { value: 1 },
       burst: { value: 99 },
-      uLine: { value: 99 },
+      uLine: { value: -99 },
+      uStrand: { value: 1 },
       fly: { value: 1 },
     }),
     [],
@@ -172,6 +175,7 @@ export function Tree({ mode, motion }: { mode: "hero" | "explore"; motion: boole
     if (shared.fly.value < 1 && intro.fly >= 1 && motion) shared.burst.value = 0; // gold sparkles as it lands
     shared.fly.value = intro.fly;
     shared.uLine.value = intro.line;
+    shared.uStrand.value = intro.strand;
     shared.presence.value = presence;
     shared.uFrost.value = motion ? frost : frost > 0 ? 1 : 0;
     shared.uCoverage.value = Math.max(baseCoverage, frost);
@@ -226,6 +230,7 @@ function Foliage({ shared, density, sway }: { shared: Shared; density: number; s
 function Lights({ shared }: { shared: Shared }) {
   const lights = useViewer((s) => s.lights);
   const data = useMemo(() => buildGarland(11, 320, 5.5), []);
+  const strand = useMemo(() => Float32Array.from({ length: data.count }, (_, i) => i / (data.count - 1)), [data]);
   const colors = useMemo(() => {
     const pal = (PALETTES[lights] ?? PALETTES.frost).map((c) => new THREE.Color(c));
     const arr = new Float32Array(data.count * 3);
@@ -240,6 +245,7 @@ function Lights({ shared }: { shared: Shared }) {
         <bufferAttribute attach="attributes-position" args={[data.positions, 3]} />
         <bufferAttribute key={lights} attach="attributes-color" args={[colors, 3]} />
         <bufferAttribute attach="attributes-aPhase" args={[data.phases, 1]} />
+        <bufferAttribute attach="attributes-aStrand" args={[strand, 1]} />
       </bufferGeometry>
     </points>
   );
@@ -412,6 +418,8 @@ function Topper({ shared }: { shared: Shared }) {
     [shared],
   );
   const haloMat = useShader(S.halo, haloUniforms, ADDITIVE);
+  const ringUniforms = useMemo(() => ({ uAge: shared.burst }), [shared]);
+  const ringMat = useShader(S.ring, ringUniforms, ADDITIVE);
   const shown = useRef(1);
   const rig = useRef<THREE.Group>(null);
   const spin = useRef({ roll: 0, yaw: 0 });
@@ -423,12 +431,12 @@ function Topper({ shared }: { shared: Shared }) {
     const fly = shared.fly.value;
     const moving = shared.uTwinkle.value > 0;
 
-    // entrance: start big right in front of the camera, sized to fill ~80% of the short side
+    // entrance: start in front of the camera at ~40% of the short side (closer shows the low-poly cut edges)
     if (rig.current) {
       if (fly < 1) {
         const cam = state.camera as THREE.PerspectiveCamera;
         const diameter = 0.27 * 2 * 1.05;
-        const fit = 0.8 * 2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * Math.min(1, cam.aspect);
+        const fit = 0.4 * 2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * Math.min(1, cam.aspect);
         cam.getWorldDirection(start).multiplyScalar(diameter / fit).add(cam.position);
         rig.current.parent!.worldToLocal(start);
         rig.current.position.lerpVectors(start, home, fly);
@@ -446,14 +454,17 @@ function Topper({ shared }: { shared: Shared }) {
       }
     }
     if (moving) spin.current.yaw += dt * 0.4 * fly; // idle turn fades in after landing
+    // placed: a soft damped "breath" (starts at 1, swells ~8%, settles) — burst age = time since landing
+    const age = shared.burst.value;
+    const settle = 1 + 0.1 * Math.exp(-age * 2.6) * Math.sin(age * 6.5);
     if (group.current) {
       group.current.visible = s > 0.01;
-      group.current.scale.setScalar(s);
+      group.current.scale.setScalar(s * settle);
       group.current.rotation.y = Math.PI / 4 + spin.current.yaw + (1 - s) * 4; // spins in as it returns
     }
     const near = 0.8 + 0.2 * fly; // close to the lens: a bit dimmer, so bloom doesn't white out the screen
     if (mat.current) mat.current.emissiveIntensity = (0.4 + 0.9 * s) * near;
-    haloUniforms.uPower.value = s * 0.8 * fly * fly;
+    haloUniforms.uPower.value = s * 0.8 * fly * fly + 0.45 * Math.exp(-age * 2.2); // halo flares as it lands
   });
   return (
     <group ref={rig} position={[0, TREE.starY, 0]}>
@@ -474,6 +485,9 @@ function Topper({ shared }: { shared: Shared }) {
       <Billboard>
         <mesh material={haloMat} raycast={() => null}>
           <planeGeometry args={[1.5, 1.5]} />
+        </mesh>
+        <mesh material={ringMat} raycast={() => null}>
+          <planeGeometry args={[2.6, 2.6]} />
         </mesh>
       </Billboard>
     </group>
