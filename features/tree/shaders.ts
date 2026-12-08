@@ -96,9 +96,10 @@ export const bulbs = {
 export const snow = {
   vertex: /* glsl */ `
     attribute float aRand;
-    uniform float uTime, uScale, uHeight;
-    varying float vA;
+    uniform float uTime, uScale, uHeight, uDensity;
+    varying float vA, vGlow;
     void main() {
+      if (aRand > uDensity) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; } // snowier through Advent
       vec3 p = position;
       float fall = uTime * (0.18 + aRand * 0.3);
       p.y = mod(p.y - fall, uHeight) - 0.3;
@@ -109,13 +110,17 @@ export const snow = {
       float px = (0.018 + aRand * 0.03) * uScale / -mv.z;
       gl_PointSize = max(px, 2.0);
       vA = clamp(px / 2.0, 0.0, 1.0) * smoothstep(-0.3, 0.6, p.y) * smoothstep(uHeight - 0.3, uHeight - 1.8, p.y) * (0.45 + 0.55 * aRand);
+      // flakes drifting through the tree's glow catch its light
+      float r = length(p.xz);
+      vGlow = exp(-max(r - 1.0, 0.0) * max(r - 1.0, 0.0) * 0.9) * smoothstep(3.8, 2.4, p.y);
     }`,
   fragment: /* glsl */ `
-    varying float vA;
+    varying float vA, vGlow;
     void main() {
       float d = length(gl_PointCoord - 0.5);
-      float a = smoothstep(0.5, 0.05, d) * vA;
-      gl_FragColor = vec4(vec3(0.95, 0.97, 1.0) * a, a);
+      float a = smoothstep(0.5, 0.05, d) * vA * (1.0 + 1.3 * vGlow);
+      vec3 col = mix(vec3(0.95, 0.97, 1.0), vec3(1.0, 0.93, 0.8) * 1.5, vGlow);
+      gl_FragColor = vec4(col * a, a);
     }`,
 };
 
@@ -127,12 +132,27 @@ export const sky = {
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
     }`,
   fragment: /* glsl */ `
-    uniform vec3 uZenith, uHorizon, uGlow;
+    uniform vec3 uZenith, uHorizon, uGlow, uMoon;
     varying vec3 vDir;
+    float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float vn(vec2 p) {
+      vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(mix(h21(i), h21(i + vec2(1, 0)), u.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), u.x), u.y);
+    }
     void main() {
-      float h = vDir.y;
+      vec3 d = normalize(vDir);
+      float h = d.y;
       vec3 col = mix(uHorizon, uZenith, smoothstep(-0.05, 0.55, h));
       col += uGlow * exp(-abs(h) * 9.0) * 0.6;
+      // moon: a soft-edged disc with faint maria, a tight halo and a wide cool glow
+      float c = max(dot(d, uMoon), 0.0);
+      vec3 t1 = normalize(cross(uMoon, vec3(0.0, 1.0, 0.0)));
+      vec3 t2 = cross(t1, uMoon);
+      vec2 m = vec2(dot(d, t1), dot(d, t2)) / 0.034;
+      float disc = smoothstep(1.0, 0.94, length(m)) * step(0.0, dot(d, uMoon));
+      float maria = vn(m * 2.2 + 3.0) * 0.6 + vn(m * 5.0) * 0.4;
+      col = mix(col, vec3(0.93, 0.95, 1.0) * (1.25 - 0.3 * maria), disc);
+      col += vec3(0.6, 0.72, 1.0) * (exp((c - 1.0) * 2600.0) * 0.5 + exp((c - 1.0) * 90.0) * 0.12) * (1.0 - disc);
       gl_FragColor = vec4(col, 1.0);
       ${finish}
     }`,
@@ -155,33 +175,6 @@ export const stars = {
       float d = length(gl_PointCoord - 0.5);
       float a = smoothstep(0.5, 0.0, d) * vA;
       gl_FragColor = vec4(vec3(1.0, 0.95, 0.85) * a, a);
-    }`,
-};
-
-export const ground = {
-  vertex: /* glsl */ `
-    varying vec2 vP;
-    void main() {
-      vP = position.xy;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }`,
-  fragment: /* glsl */ `
-    uniform float uTime, uTwinkle;
-    uniform vec3 uWarm;
-    varying vec2 vP;
-    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-    void main() {
-      float r = length(vP);
-      vec3 snow = vec3(0.075, 0.095, 0.105);
-      vec3 col = snow * (1.0 - smoothstep(0.5, 7.0, r));
-      col += uWarm * exp(-r * r * 0.55) * 0.32;
-      vec2 cell = floor(vP * 55.0);
-      float h = hash(cell);
-      float glint = step(0.993, h) * (0.55 + 0.25 * sin(uTime * (0.25 + h * 0.5) * uTwinkle + h * 70.0));
-      col += vec3(1.0, 0.92, 0.8) * glint * 0.5 * (1.0 - smoothstep(1.0, 6.0, r));
-      float a = 1.0 - smoothstep(3.5, 9.0, r);
-      gl_FragColor = vec4(col, a);
-      ${finish}
     }`,
 };
 

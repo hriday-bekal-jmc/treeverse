@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { useReducedMotion } from "motion/react";
-import { useViewer } from "@/stores/viewer";
+import { skipIntro, useViewer } from "@/stores/viewer";
 import type { SceneMode } from "@/features/tree/Scene";
 import { Flake } from "./flake";
 import { seedFromText } from "@/features/tree/snowflake";
@@ -78,7 +78,7 @@ export function Stage({ mode, fallback }: { mode: SceneMode; fallback?: ReactNod
   useEffect(() => {
     if (!intro) return;
     const v = useViewer.getState();
-    v.request({ kind: "reset" });
+    v.request({ kind: "top" });
     v.set({ introAt: Infinity });
     return () => useViewer.getState().set({ introAt: null });
   }, [intro]);
@@ -87,7 +87,7 @@ export function Stage({ mode, fallback }: { mode: SceneMode; fallback?: ReactNod
   }, [intro, ready]);
 
   return (
-    <div className="fixed inset-0" onPointerDown={() => useViewer.getState().introAt !== null && useViewer.getState().set({ introAt: null })}>
+    <div className="fixed inset-0" onPointerDown={skipIntro}>
       <Poster shifted={mode === "hero"} />
       {gl === "ok" && !lost && (
         <div className={`absolute inset-0 transition-opacity duration-[1600ms] ease-out ${ready ? "opacity-100" : "opacity-0"}`}>

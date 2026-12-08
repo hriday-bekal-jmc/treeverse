@@ -5,7 +5,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Stage, Wordmark } from "./stage";
 import { buildAnchors, type Anchor, type Band, type Region } from "@/features/tree/geometry";
-import { useViewer, type LightMode, type Quality } from "@/stores/viewer";
+import { skipIntro, useViewer, type LightMode, type Quality } from "@/stores/viewer";
+import { Frost } from "./frost";
 import { adventDay, demoEvent } from "@/lib/event";
 
 // Same deterministic manifest the scene uses; keeps three.js out of this bundle.
@@ -22,6 +23,7 @@ export default function Experience() {
   return (
     <div className="fixed inset-0 overflow-hidden">
       <Stage mode="explore" fallback={<NoWebGL onOpenList={openList} />} />
+      <Frost />
 
       <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-start justify-between gap-3 bg-gradient-to-b from-night/70 to-transparent px-4 pb-10 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6">
         <div className="pointer-events-auto flex items-center gap-3">
@@ -407,7 +409,7 @@ function SkipIntro() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1, transition: { delay: 1.2, duration: 1 } }}
           exit={{ opacity: 0, transition: { duration: 0.4 } }}
-          onClick={() => useViewer.getState().set({ introAt: null })}
+          onClick={skipIntro}
           className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-1/2 z-30 h-11 -translate-x-1/2 rounded-full px-5 font-mono text-[10px] uppercase tracking-[0.22em] text-snow-dim transition-colors hover:text-snow"
         >
           Skip intro

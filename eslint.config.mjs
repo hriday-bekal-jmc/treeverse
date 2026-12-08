@@ -7,7 +7,7 @@ const eslintConfig = defineConfig([
   ...nextTs,
   {
     // R3F idiom: uniforms/camera are mutated inside useFrame, outside React render. React Compiler is not enabled.
-    files: ["features/tree/**"],
+    files: ["features/tree/**", "features/world/**"],
     rules: { "react-hooks/immutability": "off" },
   },
   // Override default ignores of eslint-config-next.

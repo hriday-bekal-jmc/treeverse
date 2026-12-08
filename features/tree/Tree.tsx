@@ -19,6 +19,7 @@ import {
 import { armPoint, buildFlake, seedFromText } from "./snowflake";
 import * as S from "./shaders";
 import { INTRO_DONE, introSeconds, introState } from "./intro";
+import { WORLD } from "@/features/world/village";
 import { effectiveTier, useViewer, type LightMode } from "@/stores/viewer";
 import { adventDay, demoEvent, snowCoverage } from "@/lib/event";
 
@@ -46,7 +47,7 @@ export const scrollProgress = () => {
 type Opts = Omit<THREE.ShaderMaterialParameters, "vertexShader" | "fragmentShader" | "uniforms">;
 
 /** R3F copies the `uniforms` prop per key, which breaks shared {value} refs, so we own the material. */
-function useShader(src: { vertex: string; fragment: string }, uniforms: Record<string, THREE.IUniform>, opts: Opts = {}) {
+export function useShader(src: { vertex: string; fragment: string }, uniforms: Record<string, THREE.IUniform>, opts: Opts = {}) {
   const mat = useMemo(
     () => new THREE.ShaderMaterial({ vertexShader: src.vertex, fragmentShader: src.fragment, uniforms, ...opts }),
     // opts are static per call site
@@ -58,13 +59,13 @@ function useShader(src: { vertex: string; fragment: string }, uniforms: Record<s
 }
 
 /** Static geometry built once per mount, disposed on unmount. */
-function useGeometry<T extends THREE.BufferGeometry>(make: () => T) {
+export function useGeometry<T extends THREE.BufferGeometry>(make: () => T) {
   const [g] = useState(make);
   useEffect(() => () => g.dispose(), [g]);
   return g;
 }
 
-const ADDITIVE: Opts = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false };
+export const ADDITIVE: Opts = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false };
 
 /** Paper-cut snowflake as merged thin boxes (arm segments) + hexagonal hub, in the XY plane, radius 1. */
 function flakeGeometry(seed: number, thickness: number) {
@@ -104,8 +105,8 @@ type Shared = {
   uLine: { value: number };
   /** entrance garland progress 0..1, top end of the wire first */
   uStrand: { value: number };
-  /** entrance: 0 = topper big in front of the camera .. 1 = home on the tree */
-  fly: { value: number };
+  /** entrance: snowflake spin-in at the treetop, 0 = not there yet .. 1 = placed */
+  appear: { value: number };
 };
 
 const smooth = (a: number, b: number, x: number) => {
@@ -126,13 +127,14 @@ export function Tree({ mode, motion }: { mode: "hero" | "explore"; motion: boole
       burst: { value: 99 },
       uLine: { value: -99 },
       uStrand: { value: 1 },
-      fly: { value: 1 },
+      appear: { value: 1 },
     }),
     [],
   );
   const group = useRef<THREE.Group>(null);
   const baseCoverage = useMemo(() => snowCoverage(adventDay(new Date(), demoEvent.timezone)), []);
   const wasMissing = useRef(false);
+  const wasPre = useRef(false);
 
   useFrame((state, dt) => {
     const d = Math.min(dt, 0.1);
@@ -167,13 +169,16 @@ export function Tree({ mode, motion }: { mode: "hero" | "explore"; motion: boole
       wasMissing.current = false;
       if (motion) shared.burst.value = 0;
     }
-    // entrance (explore only): topper flies home, then the light sweep climbs the tree
-    const intro =
-      mode === "explore" ? introState(introSeconds(useViewer.getState().introAt, performance.now())) : INTRO_DONE;
-    if (intro === INTRO_DONE && mode === "explore" && useViewer.getState().introAt !== null && useViewer.getState().introAt !== Infinity)
-      useViewer.getState().set({ introAt: null });
-    if (shared.fly.value < 1 && intro.fly >= 1 && motion) shared.burst.value = 0; // gold sparkles as it lands
-    shared.fly.value = intro.fly;
+    // entrance (explore only): snowflake spins in at the top, is placed, then light pours down
+    const v = useViewer.getState();
+    const intro = mode === "explore" ? introState(introSeconds(v.introAt, performance.now())) : INTRO_DONE;
+    if (intro === INTRO_DONE && mode === "explore" && v.introAt !== null && v.introAt !== Infinity) v.set({ introAt: null });
+    if (shared.appear.value < 1 && intro.appear >= 1 && motion) shared.burst.value = 0; // placed: ring, flare, sparkles
+    shared.appear.value = intro.appear;
+    // camera: looks up at the treetop until the light starts, then eases back (also on skip)
+    const pre = mode === "explore" && v.introAt !== null && intro.lit === 0;
+    if (wasPre.current && !pre) v.request({ kind: "reset", slow: true });
+    wasPre.current = pre;
     shared.uLine.value = intro.line;
     shared.uStrand.value = intro.strand;
     shared.presence.value = presence;
@@ -407,8 +412,6 @@ function Skirt() {
 }
 
 /** Two crossed paper snowflakes with a gold gem, as on the real tree. Vanishes in the mystery, returns at the finale. */
-const UPRIGHT = new THREE.Quaternion();
-
 function Topper({ shared }: { shared: Shared }) {
   const geo = useGeometry(() => flakeGeometry(TOPPER_SEED, 0.035));
   const group = useRef<THREE.Group>(null);
@@ -421,53 +424,29 @@ function Topper({ shared }: { shared: Shared }) {
   const ringUniforms = useMemo(() => ({ uAge: shared.burst }), [shared]);
   const ringMat = useShader(S.ring, ringUniforms, ADDITIVE);
   const shown = useRef(1);
-  const rig = useRef<THREE.Group>(null);
-  const spin = useRef({ roll: 0, yaw: 0 });
-  const home = useMemo(() => new THREE.Vector3(0, TREE.starY, 0), []);
-  const start = useMemo(() => new THREE.Vector3(), []);
-  useFrame((state, dt) => {
+  const yaw = useRef(0);
+  useFrame((_, dt) => {
     shown.current = THREE.MathUtils.damp(shown.current, shared.presence.value, 5, dt);
     const s = shown.current;
-    const fly = shared.fly.value;
-    const moving = shared.uTwinkle.value > 0;
-
-    // entrance: start in front of the camera at ~40% of the short side (closer shows the low-poly cut edges)
-    if (rig.current) {
-      if (fly < 1) {
-        const cam = state.camera as THREE.PerspectiveCamera;
-        const diameter = 0.27 * 2 * 1.05;
-        const fit = 0.4 * 2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * Math.min(1, cam.aspect);
-        cam.getWorldDirection(start).multiplyScalar(diameter / fit).add(cam.position);
-        rig.current.parent!.worldToLocal(start);
-        rig.current.position.lerpVectors(start, home, fly);
-        rig.current.position.y += Math.sin(Math.PI * fly) * 0.35; // gentle arc on the way back
-        rig.current.quaternion.copy(cam.quaternion).slerp(UPRIGHT, fly); // faces you, then settles upright
-        // fast spin that slows as it travels; 6-fold symmetry lets us ease the leftover to a whole sixth
-        spin.current.roll += dt * (0.25 + 3.4 * (1 - fly) ** 2);
-        const sixth = Math.PI / 3;
-        const rest = spin.current.roll % sixth;
-        rig.current.rotateZ(spin.current.roll - rest * THREE.MathUtils.smoothstep(fly, 0.7, 1));
-      } else {
-        rig.current.position.copy(home);
-        rig.current.quaternion.identity();
-        spin.current.roll = 0;
-      }
-    }
-    if (moving) spin.current.yaw += dt * 0.4 * fly; // idle turn fades in after landing
+    const a = shared.appear.value;
+    // spin in place: fast while it materialises, easing into the slow idle turn
+    if (shared.uTwinkle.value > 0) yaw.current += dt * (0.4 + 13 * (1 - a) ** 2);
+    const grow = THREE.MathUtils.smootherstep(a, 0, 0.7);
     // placed: a soft damped "breath" (starts at 1, swells ~8%, settles) — burst age = time since landing
     const age = shared.burst.value;
     const settle = 1 + 0.1 * Math.exp(-age * 2.6) * Math.sin(age * 6.5);
     if (group.current) {
-      group.current.visible = s > 0.01;
-      group.current.scale.setScalar(s * settle);
-      group.current.rotation.y = Math.PI / 4 + spin.current.yaw + (1 - s) * 4; // spins in as it returns
+      group.current.visible = s * grow > 0.01;
+      group.current.scale.setScalar(s * grow * settle);
+      group.current.rotation.y = Math.PI / 4 + yaw.current + (1 - s) * 4; // spins in as it returns (finale)
+      group.current.rotation.z = (1 - a) * 0.3 * Math.sin(yaw.current * 0.5); // a little wobble while spinning
     }
-    const near = 0.8 + 0.2 * fly; // close to the lens: a bit dimmer, so bloom doesn't white out the screen
-    if (mat.current) mat.current.emissiveIntensity = (0.4 + 0.9 * s) * near;
-    haloUniforms.uPower.value = s * 0.8 * fly * fly + 0.45 * Math.exp(-age * 2.2); // halo flares as it lands
+    // glow builds while it spins in, then flares as it's placed
+    if (mat.current) mat.current.emissiveIntensity = (0.4 + 0.9 * s) * (0.3 + 0.7 * a);
+    haloUniforms.uPower.value = s * 0.8 * a * a + 0.1 * Math.sin(Math.PI * a) + 0.45 * Math.exp(-age * 2.2);
   });
   return (
-    <group ref={rig} position={[0, TREE.starY, 0]}>
+    <group position={[0, TREE.starY, 0]}>
       <group ref={group}>
         <group scale={0.27}>
           <mesh geometry={geo} raycast={() => null}>
@@ -783,14 +762,14 @@ export function Atmosphere({ motion, mode }: { motion: boolean; mode: "hero" | "
       uZenith: { value: new THREE.Color("#01040d") },
       uHorizon: { value: new THREE.Color("#0a1830") },
       uGlow: { value: new THREE.Color("#1c3b6b") },
+      uMoon: { value: new THREE.Vector3(...WORLD.moonDir).normalize() },
     }),
     [],
   );
-  const groundU = useMemo(() => ({ uTime: time, uTwinkle: twinkle, uWarm: { value: new THREE.Color("#a8ccff") } }), [time, twinkle]);
   const starsU = useMemo(() => ({ uTime: time, uTwinkle: twinkle }), [time, twinkle]);
-  const snowU = useMemo(() => ({ uTime: time, uScale: scale, uHeight: { value: 7 } }), [time, scale]);
+  const density = useMemo(() => 0.35 + 0.65 * snowCoverage(adventDay(new Date(), demoEvent.timezone)), []);
+  const snowU = useMemo(() => ({ uTime: time, uScale: scale, uHeight: { value: 7 }, uDensity: { value: density } }), [time, scale, density]);
   const skyMat = useShader(S.sky, skyU, { side: THREE.BackSide, depthWrite: false });
-  const groundMat = useShader(S.ground, groundU, { transparent: true, depthWrite: false });
   const starsMat = useShader(S.stars, starsU, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   const snowMat = useShader(S.snow, snowU, { transparent: true, depthWrite: false });
 
@@ -811,12 +790,12 @@ export function Atmosphere({ motion, mode }: { motion: boolean; mode: "hero" | "
 
   const snow = useMemo(() => {
     const r = rng(9);
-    const n = tier === "low" ? 500 : 1600;
+    const n = tier === "low" ? 700 : 2600;
     const pos = new Float32Array(n * 3);
     const rand = new Float32Array(n);
     for (let i = 0; i < n; i++) {
       const a = r() * Math.PI * 2;
-      const rr = 0.4 + Math.sqrt(r()) * 7;
+      const rr = 0.4 + Math.sqrt(r()) * 10;
       pos.set([Math.cos(a) * rr, r() * 7, Math.sin(a) * rr], i * 3);
       rand[i] = r();
     }
@@ -834,9 +813,6 @@ export function Atmosphere({ motion, mode }: { motion: boolean; mode: "hero" | "
           <bufferAttribute attach="attributes-aRand" args={[starField.rand, 1]} />
         </bufferGeometry>
       </points>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} raycast={() => null} material={groundMat}>
-        <circleGeometry args={[10, 64]} />
-      </mesh>
       {globe ? (
         <SnowGlobe time={time} scale={scale} motion={motion} />
       ) : (

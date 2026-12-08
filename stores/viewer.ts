@@ -3,7 +3,7 @@ import { persist } from "zustand/middleware";
 
 export type LightMode = "frost" | "gold" | "aurora";
 export type Quality = "auto" | "high" | "low";
-export type CamRequest = { id: number; kind: "reset" } | { id: number; kind: "focus"; anchorKey: string };
+export type CamRequest = { id: number; kind: "reset"; slow?: boolean } | { id: number; kind: "top" } | { id: number; kind: "focus"; anchorKey: string };
 
 type Viewer = {
   // persisted, per-device, non-sensitive (spec §7.7)
@@ -23,7 +23,7 @@ type Viewer = {
   /** performance.now() when the finale started, or null */
   finaleAt: number | null;
   set: (p: Partial<Omit<Viewer, "set" | "request">>) => void;
-  request: (r: { kind: "reset" } | { kind: "focus"; anchorKey: string }) => void;
+  request: (r: { kind: "reset"; slow?: boolean } | { kind: "top" } | { kind: "focus"; anchorKey: string }) => void;
 };
 
 export const useViewer = create<Viewer>()(
@@ -49,5 +49,13 @@ export const useViewer = create<Viewer>()(
     },
   ),
 );
+
+/** End the entrance now (tap, Skip button) and bring the camera home, even if no frame has rendered yet. */
+export function skipIntro() {
+  const v = useViewer.getState();
+  if (v.introAt === null) return;
+  v.set({ introAt: null });
+  v.request({ kind: "reset", slow: true });
+}
 
 export const effectiveTier = (s: Pick<Viewer, "quality" | "tier">) => (s.quality === "auto" ? s.tier : s.quality);

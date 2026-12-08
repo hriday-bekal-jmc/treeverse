@@ -108,21 +108,55 @@ it("shaders never sqrt a possibly-negative value (NaN on D3D -> bloom flashes th
 
 describe("entrance intro timeline", async () => {
   const { INTRO_DONE, INTRO_END, introSeconds, introState } = await import("@/features/tree/intro");
-  it("starts with the flake at the camera and the tree dark, ends exactly at rest", () => {
-    expect(introState(0)).toMatchObject({ fly: 0, lit: 0 });
+  it("starts with no snowflake and the tree dark, ends exactly at rest", () => {
+    expect(introState(0)).toMatchObject({ appear: 0, lit: 0 });
     expect(introState(INTRO_END)).toBe(INTRO_DONE);
     expect(introState(null)).toBe(INTRO_DONE);
     expect(introSeconds(Infinity, 5000)).toBe(0); // waiting for first frame = held at t=0
   });
-  it("light only starts once the flake has landed, then pours down from the top", () => {
+  it("light only starts once the snowflake is placed, then pours down from the top", () => {
     let prev = Infinity;
     for (let t = 0; t < INTRO_END; t += 0.05) {
       const s = introState(t);
-      if (s.fly < 1) expect(s.lit).toBe(0);
+      if (s.appear < 1) expect(s.lit).toBe(0);
       expect(s.line).toBeLessThanOrEqual(prev);
       prev = s.line;
     }
     expect(introState(0).line).toBeGreaterThan(3.1); // starts above the treetop: all dark
     expect(introState(INTRO_END - 0.01).line).toBeLessThan(0); // ends below the trunk: all lit
+  });
+});
+
+describe("village", async () => {
+  const V = await import("@/features/world/village");
+  it("liveliness builds through Advent, peaks 15–18 Dec, then settles", () => {
+    expect(V.activity(0)).toBeLessThan(V.activity(5));
+    expect(V.activity(5)).toBeLessThan(V.activity(14));
+    for (const d of [15, 16, 17, 18]) expect(V.activity(d)).toBe(1);
+    expect(V.activity(20)).toBeLessThan(1);
+    expect(V.activity(20)).toBeGreaterThan(V.activity(8));
+    expect(V.villagerCount(1, false)).toBeGreaterThan(V.villagerCount(V.activity(1), false));
+  });
+  it("is deterministic, and a busier day only adds villagers", () => {
+    const a = V.buildVillage();
+    const b = V.buildVillage();
+    expect(b).toEqual(a);
+    expect(V.buildVillage(2025, 10).villagers).toEqual(a.villagers.slice(0, 10));
+  });
+  it("keeps huts apart and clear of the path, market and pond", () => {
+    const v = V.buildVillage();
+    const [px, pz] = v.pond;
+    v.huts.forEach((h, i) => {
+      expect(Math.hypot(h.x, h.z) - Math.max(h.w, h.d) / 2).toBeGreaterThan(V.WORLD.ring + 0.8);
+      expect(Math.hypot(h.x - px, h.z - pz)).toBeGreaterThan(V.POND.size + 1.5);
+      v.stalls.forEach((s) => expect(Math.hypot(h.x - s.x, h.z - s.z)).toBeGreaterThan(2.5));
+      v.huts.slice(i + 1).forEach((o) => expect(Math.hypot(h.x - o.x, h.z - o.z)).toBeGreaterThan(2.6));
+    });
+  });
+  it("ground is flat under the tree and footprints sit on the mesh", () => {
+    for (const [x, z] of [[0, 0], [1, 0.5], [-1.2, -0.8]]) expect(Math.abs(V.groundHeight(x, z))).toBeLessThan(1e-9);
+    const prints = V.buildFootprints();
+    expect(prints.length).toBeGreaterThan(15);
+    for (const f of prints) expect(Math.abs(V.meshHeight(f.x, f.z) - V.groundHeight(f.x, f.z))).toBeLessThan(0.08);
   });
 });
