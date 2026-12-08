@@ -2,7 +2,9 @@
 
 Interactive office Christmas tree. Spec: [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md). Decisions: [`docs/decisions/`](docs/decisions/).
 
-**Status: Phase 0.** Cinematic landing + 3D viewer of a *procedural placeholder tree* (not the scanned tree). No accounts, database or persistence yet; nothing user-generated is stored.
+**Status:** landing (Team Snowflake, turning tree, leaderboard) + 3D tree page with a name-only game: find 10 hidden Santas,
+hang an ornament with a message on a free branch. Data lives in Supabase; see [decision 0006](docs/decisions/0006-name-only-game.md).
+The tree is a *procedural placeholder*, not the scanned tree.
 
 ## Run
 
@@ -10,7 +12,8 @@ Requires Node 24 and pnpm (`npm i -g pnpm`).
 
 ```sh
 pnpm install
-pnpm dev            # http://localhost:3000  ·  viewer at /e/demo
+cp .env.example .env.local   # then fill in your Supabase URL + publishable key (without them the game is off)
+pnpm dev            # http://localhost:3000  ·  tree at /e/demo
 ```
 
 ## Check
@@ -27,29 +30,28 @@ node scripts/shots.mjs http://localhost:3000 ./shots   # desktop + mobile screen
 | Path | What |
 |---|---|
 | `app/` | routes: `/` landing, `/e/[slug]` viewer |
-| `components/landing.tsx` | scroll story (Lenis smooth scroll, word reveals, chapters drive the 3D camera) |
-| `components/experience.tsx` | viewer UI: dock, display settings, branch card, accessible branch list |
+| `components/landing.tsx` | team title over the turning tree, "Let it snow", leaderboard |
+| `components/experience.tsx` | tree UI: name gate, dock, settings, Santa counter, branch card (read / hang an ornament), branch list |
+| `lib/game.ts`, `stores/game.ts` | Supabase calls (RPC writes, view reads) and the game state |
+| `features/tree/{santa.ts,HiddenSantas.tsx,Ornaments.tsx}` | the ten Santa spots + figures, hung ornaments |
 | `components/stage.tsx` | CSS poster (paints before JS) + lazy WebGL stage, WebGL/context-loss fallback |
 | `features/tree/geometry.ts` | deterministic tree, garland, baubles, anchor manifest (pure, tested) |
 | `features/tree/{Scene,Tree,shaders}.tsx` | R3F scene, camera rigs, GLSL |
 | `stores/viewer.ts` | local view state; display prefs persisted to localStorage (non-sensitive only) |
 | `tests/unit`, `tests/e2e` | Vitest, Playwright |
 
-## Database (Phase 1 groundwork)
+## Database
 
-`supabase/migrations/` holds schema, RLS, transactional RPCs and realtime; `supabase/seed.sql` is a **dev-only** demo event
-(Team Snowflake theme, 25 Advent days, dev invite token `treeverse-dev-invite`). Design notes: [`docs/decisions/0002-database.md`](docs/decisions/0002-database.md).
+One migration: `supabase/migrations/20261208000100_game.sql`. `pnpm test` runs it in PGlite (in-process Postgres 17) as
+the `anon` role and checks accounts, Santa finds, leaderboard order and ornament locking. It does not replace testing on Supabase itself.
 
-`pnpm test` runs the migrations + seed in PGlite (in-process Postgres 17) and checks access rules, idempotency, awards,
-Advent gating, challenges, realtime payloads and privacy deletion. It does not replace testing on Supabase itself.
+### Set up Supabase (free)
 
-When Supabase is available (Docker + `npx supabase start`, or a hosted dev project):
+1. Create a project at [supabase.com](https://supabase.com) (Free plan; region close to the office, e.g. Tokyo).
+2. **SQL Editor → New query**: paste the whole migration file and run it once.
+   (Or with the CLI: `npx supabase login`, `npx supabase link --project-ref <ref>`, `npx supabase db push`.)
+3. **Project Settings → API Keys**: copy the project URL and the **publishable** key (`sb_publishable_…`, or the legacy
+   `anon` key) into `.env.local` (and into your host's env vars when deploying). Never use the secret / service_role key here.
+4. Restart `pnpm dev`. The tree page now asks for a name.
 
-```sh
-npx supabase db reset          # LOCAL ONLY: applies migrations + seed
-npx supabase gen types typescript --local > lib/supabase/types.ts
-```
-
-Never run `db reset` or the seed against production (spec §11, §15).
-
-Anchors in the seed are generated from the 3D geometry: `node scripts/anchors-sql.mts`, paste between the `@anchors` markers.
+Free projects pause after about a week without database activity; resume from the dashboard if that happens.
