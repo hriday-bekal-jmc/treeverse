@@ -11,6 +11,7 @@ import { Atmosphere, Tree, anchorByKey, scrollProgress } from "./Tree";
 import { effectiveTier, useViewer } from "@/stores/viewer";
 import { introSeconds, introState } from "./intro";
 import { World } from "@/features/world/World";
+import { HiddenSanta } from "./HiddenSanta";
 import { WORLD } from "@/features/world/village";
 
 export type SceneMode = "hero" | "explore";
@@ -57,6 +58,7 @@ export default function Scene({ mode, active, onReady, onLost }: Props) {
       </Environment>
 
       <Tree mode={mode} motion={motion} />
+      {mode === "explore" && <HiddenSanta motion={motion} />}
       <Atmosphere motion={motion} mode={mode} />
       <World mode={mode} motion={motion} low={tier === "low"} />
 

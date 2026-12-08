@@ -127,6 +127,21 @@ describe("entrance intro timeline", async () => {
   });
 });
 
+describe("hidden Santa", async () => {
+  const { santaSpot, SANTA_SIZE } = await import("@/features/tree/santa");
+  const { radiusAt, TREE } = await import("@/features/tree/geometry");
+  it("always hides well inside the foliage, deterministic per seed", () => {
+    for (let seed = 1; seed < 400; seed++) {
+      const { position: [x, y, z] } = santaSpot(seed);
+      const mid = y + SANTA_SIZE / 2;
+      expect(mid).toBeGreaterThan(TREE.foliageBase + 0.2);
+      expect(mid).toBeLessThan(TREE.height - 0.9);
+      expect(Math.hypot(x, z) + SANTA_SIZE * 0.35).toBeLessThan(radiusAt(mid) * 0.75);
+    }
+    expect(santaSpot(42)).toEqual(santaSpot(42));
+  });
+});
+
 describe("village", async () => {
   const V = await import("@/features/world/village");
   it("liveliness builds through Advent, peaks 15–18 Dec, then settles", () => {

@@ -23,3 +23,12 @@
   pan, smooth damping, target bounded to the tree's volume (so any branch — and later a hidden Santa inside —
   is reachable). Idle turntable resumes after 6 s.
 - Inside the tree, point sprites near the lens shrink away (0.3–1.2 m) instead of filling the screen.
+
+## Hidden Santa
+- A small Santa (0.17 m) hides inside the foliage at a random spot each visit (`features/tree/santa.ts`):
+  42–60 % of the silhouette radius, mid-height. Session state only (nothing persisted; no backend yet).
+- From outside, the needles hide him and the tree's invisible tap shell takes taps first, so you have to zoom
+  inside the tree to tap him. Clue: his lantern twinkles every ~7 s through the gaps.
+- Found → hop + spin + sparkle burst, he keeps waving; a card shows the time and "Hide him again" (new spot).
+- `?santa=<seed>` pins the spot (used by the GPU probe; could later power "shared hunts").
+- Later (with auth/backend): record finds per person, leaderboard, daily spawn.

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Stage, Wordmark } from "./stage";
 import { buildAnchors, type Anchor, type Band, type Region } from "@/features/tree/geometry";
-import { skipIntro, useViewer, type LightMode, type Quality } from "@/stores/viewer";
+import { hideSanta, skipIntro, useViewer, type LightMode, type Quality } from "@/stores/viewer";
 import { Frost } from "./frost";
 import { adventDay, demoEvent } from "@/lib/event";
 
@@ -43,6 +43,7 @@ export default function Experience() {
 
       <Hint />
       <SkipIntro />
+      <SantaHunt />
       <SelectedCard />
       <Dock onOpenList={openList} />
       <BranchList ref={listRef} />
@@ -399,6 +400,47 @@ function SnowDay() {
   );
 }
 
+/** Hidden-Santa game: a quiet "still hiding" chip, then a found card with the time and a "hide him again". */
+function SantaHunt() {
+  const playing = useViewer((s) => s.introAt !== null);
+  const { since, foundAt, seed } = useViewer((s) => s.santa);
+  if (playing || seed === 0) return null;
+  const secs = foundAt === null ? 0 : Math.max(1, Math.round((foundAt - since) / 1000));
+  const took = secs < 60 ? `${secs}s` : `${Math.floor(secs / 60)}m ${String(secs % 60).padStart(2, "0")}s`;
+  return (
+    <AnimatePresence mode="wait">
+      {foundAt === null ? (
+        <motion.p
+          key={`hiding-${seed}`}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1, transition: { delay: 0.6, duration: 1 } }}
+          exit={{ opacity: 0 }}
+          className="pointer-events-none fixed right-4 top-[calc(max(1rem,env(safe-area-inset-top))+3.75rem)] z-20 font-mono text-[10px] uppercase tracking-[0.2em] text-snow-dim sm:right-6"
+        >
+          🎅 Santa is hiding in the tree
+        </motion.p>
+      ) : (
+        <motion.div
+          key={`found-${seed}`}
+          role="status"
+          initial={{ opacity: 0, y: 16, scale: 0.96, filter: "blur(6px)" }}
+          animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+          exit={{ opacity: 0, y: -8, filter: "blur(6px)" }}
+          transition={{ duration: 0.7, ease: EASE }}
+          className="glass fixed left-1/2 top-24 z-30 flex -translate-x-1/2 items-center gap-4 rounded-full py-2 pl-5 pr-2 text-sm text-snow"
+        >
+          <span>
+            🎅 You found Santa! <span className="text-snow-dim">in {took}</span>
+          </span>
+          <button type="button" onClick={() => hideSanta()} className="h-9 rounded-full bg-snow px-4 text-xs font-medium text-night">
+            Hide him again
+          </button>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
 function SkipIntro() {
   const playing = useViewer((s) => s.introAt !== null);
   return (
@@ -447,6 +489,7 @@ function Hint() {
           className="glass fixed left-1/2 top-24 z-20 -translate-x-1/2 whitespace-nowrap rounded-full px-5 py-2.5 text-sm text-snow"
         >
           Drag to orbit · Zoom into any branch · Right-drag / two fingers to move · Tap a branch
+          <span className="mt-1 block text-center text-snow-dim">Psst… Santa is hiding somewhere inside the tree.</span>
         </motion.p>
       )}
     </AnimatePresence>
