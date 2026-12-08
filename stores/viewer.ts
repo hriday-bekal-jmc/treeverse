@@ -22,8 +22,6 @@ type Viewer = {
   shakeAt: number;
   /** performance.now() when the finale started, or null */
   finaleAt: number | null;
-  /** hidden Santa for this visit: where (seed), when the hunt began, when found (performance.now()) */
-  santa: { seed: number; since: number; foundAt: number | null };
   set: (p: Partial<Omit<Viewer, "set" | "request">>) => void;
   request: (r: { kind: "reset"; slow?: boolean } | { kind: "top" } | { kind: "focus"; anchorKey: string }) => void;
 };
@@ -42,7 +40,6 @@ export const useViewer = create<Viewer>()(
       introAt: null,
       shakeAt: -1e9,
       finaleAt: null,
-      santa: { seed: 0, since: 0, foundAt: null },
       set: (p) => set(p),
       request: (r) => set({ cam: { ...r, id: (get().cam?.id ?? 0) + 1 } as CamRequest }),
     }),
@@ -62,8 +59,3 @@ export function skipIntro() {
 }
 
 export const effectiveTier = (s: Pick<Viewer, "quality" | "tier">) => (s.quality === "auto" ? s.tier : s.quality);
-
-/** Hide Santa somewhere new inside the tree (on entering, and after he's been found). */
-export function hideSanta(seed = Math.floor(Math.random() * 2 ** 31) + 1) {
-  useViewer.getState().set({ santa: { seed, since: performance.now(), foundAt: null } });
-}

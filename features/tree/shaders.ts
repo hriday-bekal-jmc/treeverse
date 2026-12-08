@@ -298,26 +298,22 @@ export const glass = {
     }`,
 };
 
+/** Snow inside the globe: positions are simulated on the CPU (settle, swirl on shake); this only draws them. */
 export const globeSnow = {
   vertex: /* glsl */ `
     attribute float aRand;
-    uniform float uTime, uScale, uAngle, uLift, uRadius;
-    uniform vec3 uCenter;
-    varying float vA;
+    uniform float uScale;
+    varying float vA, vGlow;
     void main() {
-      vec3 p = position;
-      float ang = uAngle * (0.5 + aRand);
-      float c = cos(ang), s = sin(ang);
-      p.xz = mat2(c, -s, s, c) * p.xz;
-      float h = uRadius * 0.85;
-      p.y = mod(p.y + h - uTime * (0.04 + aRand * 0.07) + uLift * (0.4 + aRand), 2.0 * h) - h;
-      vec3 w = uCenter + p;
-      vA = (1.0 - smoothstep(uRadius * 0.86, uRadius * 0.94, length(p))) * step(0.02, w.y) * (0.5 + 0.5 * aRand);
-      vec4 mv = modelViewMatrix * vec4(w, 1.0);
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
       gl_Position = projectionMatrix * mv;
-      float px = (0.016 + aRand * 0.022) * uScale / -mv.z;
-      gl_PointSize = max(px, 2.0);
-      vA *= clamp(px / 2.0, 0.0, 1.0);
+      float z = max(-mv.z, 0.05);
+      float px = (0.016 + aRand * 0.022) * uScale / z;
+      gl_PointSize = clamp(px, 1.5, uScale * 0.03);
+      // fade flakes right in front of the lens (when you're inside the globe)
+      vA = clamp(px / 2.0, 0.0, 1.0) * (0.55 + 0.45 * aRand) * smoothstep(0.15, 0.6, z);
+      float r = length(position.xz);
+      vGlow = exp(-max(r - 1.0, 0.0) * max(r - 1.0, 0.0) * 0.9) * smoothstep(3.8, 2.4, position.y) * 0.6;
     }`,
   fragment: snow.fragment,
 };

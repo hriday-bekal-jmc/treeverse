@@ -97,7 +97,7 @@ export function World({ mode, motion, low }: { mode: "hero" | "explore"; motion:
               <Villagers village={village} count={villagerCount(act, low)} motion={motion} />
               <Elves village={village} count={elfCount(act, low)} motion={motion} />
               <Reindeer village={village} motion={motion} />
-              <ToyTrain motion={motion} />
+              <ToyTrain motion={motion} mode={mode} />
             </FadeIn>
           </Suspense>
         </Optional>
@@ -902,7 +902,7 @@ const CARS = [
   ["train-wagon", 0.72],
 ] as const;
 
-function ToyTrain({ motion }: { motion: boolean }) {
+function ToyTrain({ motion, mode }: { motion: boolean; mode: "hero" | "explore" }) {
   const kit = useKit();
   const refs = useRef<(THREE.Mesh | null)[]>([]);
   const rails = useGeometry(() => {
@@ -937,15 +937,17 @@ function ToyTrain({ motion }: { motion: boolean }) {
       m.rotation.set(0, -a - Math.PI / 2, 0); // model's +x along the direction of travel
     });
   });
+  // the track runs where the snow globe's glass would be: the train takes a break while the globe is on
+  const globe = useViewer((s) => s.globe) && mode === "explore";
   return (
-    <>
+    <group visible={!globe}>
       <mesh geometry={rails} receiveShadow raycast={() => null}>
         <meshStandardMaterial vertexColors roughness={0.6} metalness={0.2} />
       </mesh>
       {CARS.map(([name], i) => (
         <mesh key={i} ref={(m) => void (refs.current[i] = m)} geometry={kit.geo[name]} material={kit.mat} castShadow raycast={() => null} />
       ))}
-    </>
+    </group>
   );
 }
 

@@ -19,6 +19,7 @@ import {
 import { armPoint, buildFlake, seedFromText } from "./snowflake";
 import * as S from "./shaders";
 import { INTRO_DONE, introSeconds, introState } from "./intro";
+import { UserOrnaments } from "./Ornaments";
 import { WORLD } from "@/features/world/village";
 import { effectiveTier, useViewer, type LightMode } from "@/stores/viewer";
 import { adventDay, demoEvent, snowCoverage } from "@/lib/event";
@@ -109,11 +110,6 @@ type Shared = {
   appear: { value: number };
 };
 
-const smooth = (a: number, b: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
-
 export function Tree({ mode, motion }: { mode: "hero" | "explore"; motion: boolean }) {
   const tier = useViewer(effectiveTier);
   const shared = useMemo<Shared>(
@@ -148,14 +144,8 @@ export function Tree({ mode, motion }: { mode: "hero" | "explore"; motion: boole
     let presence = 1;
     let frost = 0;
     if (mode === "hero") {
-      // story: the snowflake topper vanishes in chapter 03 and returns with a frost wave at the end
-      const p = scrollProgress();
-      presence = p >= 0.5 && p < 0.8 ? 0 : 1;
-      frost = smooth(0.8, 0.97, p);
-      if (group.current) {
-        const target = shared.uTime.value * 0.05 + p * 1.6;
-        group.current.rotation.y = THREE.MathUtils.damp(group.current.rotation.y, target, 3, dt);
-      }
+      // landing: the tree turns slowly on its own
+      if (group.current && motion) group.current.rotation.y += d * 0.12;
     } else {
       const at = useViewer.getState().finaleAt;
       if (at !== null) {
@@ -200,6 +190,7 @@ export function Tree({ mode, motion }: { mode: "hero" | "explore"; motion: boole
       <Presents />
       <Snowman motion={motion} interactive={mode === "explore"} />
       <TeamCard />
+      <UserOrnaments />
       {mode === "explore" && <Picking groupRef={group} />}
     </group>
   );
@@ -741,7 +732,13 @@ function Picking({ groupRef }: { groupRef: React.RefObject<THREE.Group | null> }
 
 /* ——— atmosphere ——— */
 
-const GLOBE = { center: new THREE.Vector3(0, 1.5, 0), radius: 2.2 };
+// the dome meets the plinth top (y = base) in a circle of radius `floor`; clears the presents, snowman and card
+const GLOBE = (() => {
+  const center = new THREE.Vector3(0, 1.55, 0);
+  const radius = 2.3;
+  const base = 0.16;
+  return { center, radius, base, floor: Math.sqrt(radius ** 2 - (center.y - base) ** 2) };
+})();
 
 export function Atmosphere({ motion, mode }: { motion: boolean; mode: "hero" | "explore" }) {
   const snowOn = useViewer((s) => s.snow);
@@ -819,7 +816,7 @@ export function Atmosphere({ motion, mode }: { motion: boolean; mode: "hero" | "
         </bufferGeometry>
       </points>
       {globe ? (
-        <SnowGlobe time={time} scale={scale} motion={motion} />
+        <SnowGlobe scale={scale} motion={motion} />
       ) : (
         snowOn && (
           <points key={snow.n} frustumCulled={false} material={snowMat}>
@@ -834,67 +831,126 @@ export function Atmosphere({ motion, mode }: { motion: boolean; mode: "hero" | "
   );
 }
 
-/** Glass dome on a gold base; snow inside swirls when the phone is shaken (or Shake is pressed). */
-function SnowGlobe({ time, scale, motion }: { time: { value: number }; scale: { value: number }; motion: boolean }) {
+/** Glass dome on a plinth around the tree. The snow inside is simulated: it drifts down and settles on the
+ *  floor; a shake (button, or shaking the phone) throws it up into a swirl. Turning the globe on shakes it once. */
+function SnowGlobe({ scale, motion }: { scale: { value: number }; motion: boolean }) {
   const glassMat = useShader(S.glass, useMemo(() => ({}), []), { transparent: true, depthWrite: false, side: THREE.DoubleSide });
-  const u = useMemo(
-    () => ({
-      uTime: time,
-      uScale: scale,
-      uAngle: { value: 0 },
-      uLift: { value: 0 },
-      uRadius: { value: GLOBE.radius },
-      uCenter: { value: GLOBE.center },
-    }),
-    [time, scale],
-  );
-  const snowMat = useShader(S.globeSnow, u, { transparent: true, depthWrite: false });
-  const flakes = useMemo(() => {
+  const snowMat = useShader(S.globeSnow, useMemo(() => ({ uScale: scale }), [scale]), { transparent: true, depthWrite: false });
+  const geo = useRef<THREE.BufferGeometry>(null);
+  const sim = useMemo(() => {
     const r = rng(13);
-    const n = 1400;
+    const n = 1500;
     const pos = new Float32Array(n * 3);
+    const vel = new Float32Array(n * 3);
     const rand = new Float32Array(n);
     for (let i = 0; i < n; i++) {
-      // uniform in a ball
-      let x, y, z;
-      do {
-        x = r() * 2 - 1;
-        y = r() * 2 - 1;
-        z = r() * 2 - 1;
-      } while (x * x + y * y + z * z > 1);
-      pos.set([x * GLOBE.radius, y * GLOBE.radius, z * GLOBE.radius], i * 3);
+      // start settled on the floor, spread under the dome
+      const a = r() * Math.PI * 2;
+      const rr = Math.sqrt(r()) * GLOBE.floor * 0.97;
+      pos.set([Math.cos(a) * rr, GLOBE.base + 0.01 + r() * 0.03, Math.sin(a) * rr], i * 3);
       rand[i] = r();
     }
-    return { pos, rand };
+    return { n, pos, vel, rand, lastShake: -1e9, r };
   }, []);
-  useFrame((_, dt) => {
-    if (!motion) return;
-    const since = (performance.now() - useViewer.getState().shakeAt) / 1000;
-    const strength = since >= 0 ? Math.exp(-since * 0.7) * 3 : 0;
-    u.uAngle.value += (0.05 + strength * 2.2) * Math.min(dt, 0.1);
-    u.uLift.value += strength * 0.9 * Math.min(dt, 0.1);
+
+  useEffect(() => {
+    useViewer.getState().set({ shakeAt: performance.now() }); // turning the globe on gives it a shake
+  }, []);
+
+  useFrame((_, delta) => {
+    if (!motion || !geo.current) return;
+    const dt = Math.min(delta, 1 / 30);
+    const { n, pos, vel, rand, r } = sim;
+    const shakeAt = useViewer.getState().shakeAt;
+    const kick = shakeAt !== sim.lastShake;
+    sim.lastShake = shakeAt;
+    const since = (performance.now() - shakeAt) / 1000;
+    const swirl = since >= 0 ? Math.exp(-since * 0.45) : 0; // the water keeps turning for a while
+    const { x: cx, y: cy, z: cz } = GLOBE.center;
+    const R = GLOBE.radius * 0.94;
+    for (let i = 0; i < n; i++) {
+      const k = i * 3;
+      let x = pos[k], y = pos[k + 1], z = pos[k + 2];
+      let vx = vel[k], vy = vel[k + 1], vz = vel[k + 2];
+      if (kick) {
+        // throw it up and around
+        vy += 1.2 + r() * 2.6;
+        vx += (r() - 0.5) * 1.6 - z * 0.6;
+        vz += (r() - 0.5) * 1.6 + x * 0.6;
+      }
+      // swirl around the vertical axis, fading as the water calms
+      vx += -z * swirl * 0.9 * dt;
+      vz += x * swirl * 0.9 * dt;
+      // gravity vs. drag: each flake has its own slow terminal speed
+      const drag = 1.6 + rand[i] * 1.2;
+      vy -= 0.35 * dt;
+      vx -= vx * drag * dt;
+      vy -= vy * drag * dt;
+      vz -= vz * drag * dt;
+      // a little flutter on the way down
+      vx += Math.sin(y * 7 + rand[i] * 40) * 0.02 * dt;
+      x += vx * dt;
+      y += vy * dt;
+      z += vz * dt;
+      // stay inside the glass
+      const dx = x - cx, dy = y - cy, dz = z - cz;
+      const d = Math.hypot(dx, dy, dz);
+      if (d > R) {
+        const s = R / d;
+        x = cx + dx * s;
+        y = cy + dy * s;
+        z = cz + dz * s;
+        const vn = (vx * dx + vy * dy + vz * dz) / d;
+        if (vn > 0) {
+          vx -= (1.4 * vn * dx) / d;
+          vy -= (1.4 * vn * dy) / d;
+          vz -= (1.4 * vn * dz) / d;
+        }
+      }
+      // settle on the floor
+      const floor = GLOBE.base + 0.01 + rand[i] * 0.03;
+      if (y < floor) {
+        y = floor;
+        vy = 0;
+        vx *= 0.5;
+        vz *= 0.5;
+      }
+      pos[k] = x;
+      pos[k + 1] = y;
+      pos[k + 2] = z;
+      vel[k] = vx;
+      vel[k + 1] = vy;
+      vel[k + 2] = vz;
+    }
+    geo.current.attributes.position.needsUpdate = true;
   });
-  const baseTop = 0;
-  const baseR = Math.sqrt(GLOBE.radius ** 2 - GLOBE.center.y ** 2) + 0.08;
+
   return (
     <>
       <mesh position={GLOBE.center} material={glassMat} raycast={() => null} renderOrder={2}>
         <sphereGeometry args={[GLOBE.radius, 64, 40]} />
       </mesh>
       <points frustumCulled={false} material={snowMat} raycast={() => null}>
-        <bufferGeometry>
-          <bufferAttribute attach="attributes-position" args={[flakes.pos, 3]} />
-          <bufferAttribute attach="attributes-aRand" args={[flakes.rand, 1]} />
+        <bufferGeometry ref={geo}>
+          <bufferAttribute attach="attributes-position" args={[sim.pos, 3]} usage={THREE.DynamicDrawUsage} />
+          <bufferAttribute attach="attributes-aRand" args={[sim.rand, 1]} />
         </bufferGeometry>
       </points>
-      <mesh position={[0, baseTop - 0.22, 0]} raycast={() => null}>
-        <cylinderGeometry args={[baseR, baseR + 0.25, 0.44, 64]} />
-        <meshStandardMaterial color="#0e1a2e" metalness={0.3} roughness={0.5} />
+      {/* plinth: the glass sits in a dark wooden ring with a gold rim */}
+      <mesh position={[0, GLOBE.base / 2, 0]} raycast={() => null} receiveShadow>
+        <cylinderGeometry args={[GLOBE.floor + 0.16, GLOBE.floor + 0.3, GLOBE.base, 96, 1, true]} />
+        <meshStandardMaterial color="#2a1a12" roughness={0.55} metalness={0.1} />
       </mesh>
-      <mesh position={[0, baseTop - 0.02, 0]} rotation-x={Math.PI / 2} raycast={() => null}>
-        <torusGeometry args={[baseR, 0.03, 12, 96]} />
-        <meshStandardMaterial color="#e8c27a" metalness={1} roughness={0.25} />
+      <mesh position={[0, GLOBE.base, 0]} rotation-x={-Math.PI / 2} raycast={() => null}>
+        <ringGeometry args={[GLOBE.floor - 0.02, GLOBE.floor + 0.16, 96]} />
+        <meshStandardMaterial color="#2a1a12" roughness={0.55} metalness={0.1} />
       </mesh>
+      {[GLOBE.base, 0.03].map((y, i) => (
+        <mesh key={y} position={[0, y, 0]} rotation-x={Math.PI / 2} raycast={() => null}>
+          <torusGeometry args={[i ? GLOBE.floor + 0.3 : GLOBE.floor + 0.02, 0.025, 12, 128]} />
+          <meshStandardMaterial color="#e8c27a" metalness={1} roughness={0.25} />
+        </mesh>
+      ))}
     </>
   );
 }

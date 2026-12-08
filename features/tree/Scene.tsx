@@ -11,7 +11,7 @@ import { Atmosphere, Tree, anchorByKey, scrollProgress } from "./Tree";
 import { effectiveTier, useViewer } from "@/stores/viewer";
 import { introSeconds, introState } from "./intro";
 import { World } from "@/features/world/World";
-import { HiddenSanta } from "./HiddenSanta";
+import { HiddenSantas } from "./HiddenSantas";
 import { WORLD } from "@/features/world/village";
 
 export type SceneMode = "hero" | "explore";
@@ -63,7 +63,7 @@ export default function Scene({ mode, active, onReady, onLost }: Props) {
       </Environment>
 
       <Tree mode={mode} motion={motion} />
-      {mode === "explore" && <HiddenSanta motion={motion} />}
+      {mode === "explore" && <HiddenSantas motion={motion} />}
       <Atmosphere motion={motion} mode={mode} />
       {/* the town streams in (Kenney models) without ever holding up the tree */}
       <World mode={mode} motion={motion} low={tier === "low"} />
@@ -121,44 +121,33 @@ function Lighting({ mode, shadows }: { mode: SceneMode; shadows: boolean }) {
   );
 }
 
-/** Landing: camera glides along a spline keyed to page scroll; pointer adds parallax. */
+/** Landing: the tree turns on its own (Tree.tsx); the camera eases back as you scroll; pointer adds parallax. */
+const HERO = {
+  near: { pos: new THREE.Vector3(0, 1.9, 7.4), look: new THREE.Vector3(0, 1.75, 0) },
+  // stays inside the ring of plaza lamps, rising to show the town
+  far: { pos: new THREE.Vector3(0, 3.9, 6.6), look: new THREE.Vector3(0, 1.3, 0) },
+};
+
 function HeroRig({ motion }: { motion: boolean }) {
   const { camera, size, invalidate } = useThree();
-  const path = useMemo(
-    () => ({
-      pos: new THREE.CatmullRomCurve3(
-        [
-          [0, 1.9, 7.6],
-          [2.5, 1.25, 3.4],
-          [-3.1, 2.3, 3.9],
-          [0.7, 3.5, 2.4],
-          [0, 2.3, 9.5],
-        ].map((v) => new THREE.Vector3(...v)),
-      ),
-      look: new THREE.CatmullRomCurve3(
-        [
-          [0, 1.55, 0],
-          [0, 1.25, 0],
-          [0, 1.6, 0],
-          [0, 3.05, 0],
-          [0, 1.6, 0],
-        ].map((v) => new THREE.Vector3(...v)),
-      ),
-    }),
-    [],
-  );
-  const look = useRef(new THREE.Vector3(0, 3, 0));
+  const look = useRef(HERO.near.look.clone());
   const tmp = useMemo(() => new THREE.Vector3(), []);
   const lookAt = useMemo(() => new THREE.Vector3(), []);
 
-  // frame the tree beside the copy: right on wide screens, higher on portrait
+  // the tree sits a little high, leaving room for the title underneath; portrait widens the lens rather than
+  // backing the camera into the houses
   useEffect(() => {
     const cam = camera as THREE.PerspectiveCamera;
     const { width: w, height: h } = size;
-    if (w / h > 1.15) cam.setViewOffset(w, h, -w * 0.17, 0, w, h);
-    else if (w / h < 0.8) cam.setViewOffset(w, h, 0, h * 0.2, w, h);
-    else cam.clearViewOffset();
-    return () => cam.clearViewOffset();
+    const portrait = w / h < 0.8;
+    cam.setViewOffset(w, h, 0, h * (portrait ? 0.1 : 0.08), w, h);
+    cam.fov = portrait ? 52 : 36;
+    cam.updateProjectionMatrix();
+    return () => {
+      cam.clearViewOffset();
+      cam.fov = 36;
+      cam.updateProjectionMatrix();
+    };
   }, [camera, size]);
 
   useEffect(() => {
@@ -171,10 +160,8 @@ function HeroRig({ motion }: { motion: boolean }) {
   useFrame((state, dt) => {
     const p = scrollProgress();
     const k = motion ? 1 - Math.exp(-dt * 2.6) : 1;
-    path.look.getPoint(p, lookAt);
-    path.pos.getPoint(p, tmp);
-    // portrait: pull back so the whole tree fits above the copy
-    if (size.width / size.height < 0.8) tmp.sub(lookAt).multiplyScalar(1.4).add(lookAt);
+    tmp.lerpVectors(HERO.near.pos, HERO.far.pos, p);
+    lookAt.lerpVectors(HERO.near.look, HERO.far.look, p);
     if (motion) {
       tmp.x += state.pointer.x * 0.35;
       tmp.y += state.pointer.y * 0.2;
@@ -190,8 +177,8 @@ const HOME = { pos: new THREE.Vector3(0, 1.95, 6.6), target: new THREE.Vector3(0
 /** entrance: looking up at the treetop where the snowflake appears */
 const TOP = { pos: new THREE.Vector3(0, 2.55, 3.4), target: new THREE.Vector3(0, 2.95, 0) };
 
-/** where the orbit target may roam: the tree's volume (so you can dolly into any branch) plus a little margin */
-const BOUNDS = new THREE.Box3(new THREE.Vector3(-2.3, 0.15, -2.3), new THREE.Vector3(2.3, 3.7, 2.3));
+/** where the orbit target may roam: into any branch, and out across the town (Santas hide there too) */
+const BOUNDS = new THREE.Box3(new THREE.Vector3(-32, 0.15, -32), new THREE.Vector3(32, 5, 32));
 const { ACTION } = CameraControlsImpl;
 const IDLE_SPIN = 6; // seconds without input before the slow turntable resumes
 

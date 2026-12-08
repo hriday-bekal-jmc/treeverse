@@ -1,12 +1,25 @@
 import { expect, test } from "@playwright/test";
 
-test("landing shows poster copy and enters the tree", async ({ page }) => {
+test("landing: team name, leaderboard, and the way in", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveAccessibleName(
-    /A tree made of light/,
-  );
-  await page.getByRole("link", { name: "Step inside" }).first().click();
-  await expect(page).toHaveURL(/\/e\/demo$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveAccessibleName("Team Snowflake");
+  await expect(page.getByRole("heading", { name: "Leaderboard" })).toBeVisible();
+  // CI builds without the game server: the board says so instead of pretending
+  await expect(page.getByText("The leaderboard appears once the game server is connected.")).toBeVisible();
+  const cta = page.getByRole("link", { name: "Step inside the tree" });
+  await cta.scrollIntoViewIfNeeded();
+  await expect(cta).toBeInViewport();
+  await cta.click();
+  await expect(page).toHaveURL(/\/e\/demo$/, { timeout: 15_000 }); // client nav loads the 3D chunk; slow on CPU-only GPUs
+});
+
+test("tree page asks for a name; without a server you can still look around", async ({ page }) => {
+  await page.goto("/e/demo");
+  const gate = page.getByRole("heading", { name: "Who’s there?" });
+  await expect(gate).toBeVisible();
+  await expect(page.getByText(/game server isn’t connected/)).toBeVisible();
+  await page.getByRole("button", { name: "Just look around" }).click();
+  await expect(gate).toBeHidden({ timeout: 15_000 }); // fades out; slow on the CPU-only GPU in CI
 });
 
 test.describe("static view", () => {
@@ -16,6 +29,7 @@ test.describe("static view", () => {
     page,
   }) => {
     await page.goto("/e/demo");
+    await page.getByRole("button", { name: "Just look around" }).click();
     await page.getByRole("button", { name: "Branch list" }).click();
     const dialog = page.getByRole("dialog", { name: "Branches" });
     await expect(dialog).toBeVisible();
@@ -40,10 +54,9 @@ test("unknown event renders not-found (streamed, so HTTP status stays 200)", asy
   );
 });
 
-test("snow globe toggle reveals shake; wish preview counts locally", async ({
-  page,
-}) => {
+test("snow globe toggle reveals shake", async ({ page }) => {
   await page.goto("/e/demo");
+  await page.getByRole("button", { name: "Just look around" }).click();
   await page.getByRole("button", { name: "Display settings" }).click();
   await page.getByRole("switch", { name: "Snow globe" }).click();
   await page.keyboard.press("Escape");
@@ -52,14 +65,6 @@ test("snow globe toggle reveals shake; wish preview counts locally", async ({
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Play the finale" }),
-  ).toBeVisible();
-
-  await page.goto("/");
-  const box = page.getByLabel("Try it · preview only");
-  await box.fill("Snow for everyone");
-  await expect(page.getByText("17/240")).toBeVisible();
-  await expect(
-    page.getByRole("img", { name: "Your wish as a snowflake" }),
   ).toBeVisible();
 });
 
@@ -76,10 +81,8 @@ test("tree stays visible across back/forward (pages are kept alive by Activity);
         : 0;
     });
   await page.goto("/");
-  await page
-    .getByRole("link", { name: /Step inside/ })
-    .first()
-    .click();
+  await page.getByRole("link", { name: "Step inside the tree" }).click();
+  await page.getByRole("button", { name: "Just look around" }).click();
   await page.getByRole("button", { name: "Skip intro" }).click();
   await expect(page.getByRole("button", { name: "Branch list" })).toBeVisible();
   await page.goBack();

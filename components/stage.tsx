@@ -13,11 +13,11 @@ export const TEAM_SEED = seedFromText("Team Snowflake");
 const Scene = dynamic(() => import("@/features/tree/Scene"), { ssr: false });
 
 /** Pure-CSS poster: paints instantly, before any JS or 3D asset (spec §4.3 step 1). */
-export function Poster({ shifted = false }: { shifted?: boolean }) {
+export function Poster() {
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden bg-night">
       <div
-        className={`absolute top-[54%] h-[78vmin] w-[58vmin] -translate-x-1/2 -translate-y-1/2 ${shifted ? "left-1/2 md:left-[67%]" : "left-1/2"}`}
+        className="absolute left-1/2 top-[54%] h-[78vmin] w-[58vmin] -translate-x-1/2 -translate-y-1/2"
       >
         <div className="absolute inset-[-30%] rounded-full bg-[radial-gradient(closest-side,rgb(120_170_255/0.25),transparent)] blur-2xl" />
         <div
@@ -88,7 +88,7 @@ export function Stage({ mode, fallback }: { mode: SceneMode; fallback?: ReactNod
 
   return (
     <div className="fixed inset-0" onPointerDown={skipIntro}>
-      <Poster shifted={mode === "hero"} />
+      <Poster />
       {gl === "ok" && !lost && (
         <div className={`absolute inset-0 transition-opacity duration-[1600ms] ease-out ${ready ? "opacity-100" : "opacity-0"}`}>
           <Scene mode={mode} active={active} onReady={() => setReady(true)} onLost={() => setLost(true)} />

@@ -127,18 +127,31 @@ describe("entrance intro timeline", async () => {
   });
 });
 
-describe("hidden Santa", async () => {
-  const { santaSpot, SANTA_SIZE } = await import("@/features/tree/santa");
+describe("Santa hunt", async () => {
+  const { santaSpots, SANTA_COUNT } = await import("@/features/tree/santa");
   const { radiusAt, TREE } = await import("@/features/tree/geometry");
-  it("always hides well inside the foliage, deterministic per seed", () => {
-    for (let seed = 1; seed < 400; seed++) {
-      const { position: [x, y, z] } = santaSpot(seed);
-      const mid = y + SANTA_SIZE / 2;
+  const { buildVillage, footprint } = await import("@/features/world/village");
+  const spots = santaSpots();
+  it("has ten fixed spots, numbered 1–10, the same for everyone", () => {
+    expect(spots.map((s) => s.id)).toEqual(Array.from({ length: SANTA_COUNT }, (_, i) => i + 1));
+    expect(santaSpots()).toBe(spots);
+  });
+  it("tree Santas hide well inside the foliage", () => {
+    for (const s of spots.slice(0, 5)) {
+      const [x, y, z] = s.position;
+      const mid = y + s.scale / 2;
       expect(mid).toBeGreaterThan(TREE.foliageBase + 0.2);
-      expect(mid).toBeLessThan(TREE.height - 0.9);
-      expect(Math.hypot(x, z) + SANTA_SIZE * 0.35).toBeLessThan(radiusAt(mid) * 0.75);
+      expect(mid).toBeLessThan(TREE.height - 0.5);
+      expect(Math.hypot(x, z) + s.scale * 0.35).toBeLessThan(radiusAt(mid) * 0.75);
     }
-    expect(santaSpot(42)).toEqual(santaSpot(42));
+  });
+  it("town Santas are out in the town, not inside a house (except the one on the workshop roof)", () => {
+    const v = buildVillage();
+    for (const s of spots.slice(7)) {
+      const [x, , z] = s.position;
+      expect(Math.hypot(x, z)).toBeGreaterThan(6);
+      for (const h of v.huts) expect(Math.hypot(h.x - x, h.z - z)).toBeGreaterThan(footprint(h) * 0.6);
+    }
   });
 });
 

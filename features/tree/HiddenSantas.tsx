@@ -1,30 +1,29 @@
 "use client";
 
-// A tiny Santa hiding inside the tree. From outside the needles hide him (and the tree's invisible tap shell
-// catches taps first), so you have to zoom in among the branches to spot and tap him. His lantern twinkles
-// now and then through the gaps as a clue.
+// Ten Santas hiding in the tree and around the town (spots in ./santa). From outside, the needles hide the
+// tree Santas (and the tree's invisible tap shell catches taps first), so you zoom in among the branches to
+// spot and tap them. Their lanterns twinkle now and then as a clue. Found ones stay out, waving.
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { hideSanta, useViewer } from "@/stores/viewer";
-import { SANTA_SIZE, santaSpot } from "./santa";
+import { foundSanta, useGame } from "@/stores/game";
+import { santaSpots, type SantaSpot } from "./santa";
 
 const RED = "#b3202c";
 const WHITE = "#f4f1ea";
 const SKIN = "#f0c8a8";
 const BURST = 28;
 
-export function HiddenSanta({ motion }: { motion: boolean }) {
-  const seed = useViewer((s) => s.santa.seed);
-  const foundAt = useViewer((s) => s.santa.foundAt);
-  useEffect(() => {
-    if (useViewer.getState().santa.seed !== 0) return;
-    // ?santa=<seed> pins the hiding spot (testing, or sharing "find him here" later)
-    const pinned = Number(new URLSearchParams(location.search).get("santa"));
-    hideSanta(Number.isInteger(pinned) && pinned > 0 ? pinned : undefined);
-  }, []);
-  const spot = useMemo(() => santaSpot(seed), [seed]);
+export function HiddenSantas({ motion }: { motion: boolean }) {
+  const spots = useMemo(() => santaSpots(), []);
+  return spots.map((s) => <Santa key={s.id} spot={s} motion={motion} />);
+}
 
+function Santa({ spot, motion }: { spot: SantaSpot; motion: boolean }) {
+  const found = useGame((s) => s.found.includes(spot.id));
+  const justAt = useGame((s) => (s.justFound?.santa === spot.id ? s.justFound.at : null));
+  // found on an earlier visit: already waving, no burst
+  const foundAt = found ? (justAt ?? -1e9) : null;
   const root = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
   const head = useRef<THREE.Group>(null);
@@ -62,7 +61,7 @@ export function HiddenSanta({ motion }: { motion: boolean }) {
       head.current.rotation.y = Math.sin(t * 0.7) * 0.5;
       wave.current.rotation.z = 0.5;
       // the lantern clue: a soft warm pulse, with a brief brighter twinkle every ~7 s
-      const tw = Math.exp(-(((t % 7) - 0.3) ** 2) * 18);
+      const tw = Math.exp(-((((t + spot.id * 1.7) % 7) - 0.3) ** 2) * 18);
       lantern.current.color.setRGB(1.6 + 2.4 * tw, 1.05 + 1.4 * tw, 0.45 + 0.5 * tw);
     } else {
       // found! a happy hop with a spin, then he keeps waving
@@ -91,7 +90,7 @@ export function HiddenSanta({ motion }: { motion: boolean }) {
   });
 
   return (
-    <group ref={root} position={spot.position} rotation-y={spot.yaw} scale={SANTA_SIZE}>
+    <group ref={root} position={spot.position} rotation-y={spot.yaw} scale={spot.scale}>
       <group ref={body}>
         {/* boots */}
         {[-0.09, 0.09].map((x) => (
@@ -183,8 +182,7 @@ export function HiddenSanta({ motion }: { motion: boolean }) {
         onClick={(e) => {
           if (e.delta > 6) return; // a drag, not a tap
           e.stopPropagation();
-          const s = useViewer.getState().santa;
-          if (s.foundAt === null) useViewer.getState().set({ santa: { ...s, foundAt: performance.now() } });
+          if (!found) foundSanta(spot.id).catch((err) => console.warn(err));
         }}
         onPointerOver={(e) => {
           e.stopPropagation();
