@@ -32,6 +32,8 @@ const MESSAGES: Record<string, string> = {
   message_invalid: `Write a message (up to ${MESSAGE_MAX} characters).`,
   ornament_invalid: "That ornament can't go there.",
   santa_invalid: "That isn't one of the Santas.",
+  name_reserved: "That name is reserved.",
+  admin_denied: "Wrong passcode, or too many tries (wait 15 minutes).",
 };
 
 export class GameError extends Error {
@@ -56,7 +58,30 @@ export const placeOrnament = (player: string, o: { anchor: string; kind: Ornamen
 export const myFinds = async (player: string) =>
   (await call<{ santa: number }[]>(db().from("santa_finds").select("santa").eq("player_id", player))).map((r) => r.santa);
 
+export const playerExists = async (player: string) =>
+  (await call<{ id: string }[]>(db().from("players").select("id").eq("id", player))).length > 0;
+
 export const allOrnaments = () => call<Ornament[]>(db().from("tree_ornaments").select("*"));
 
 export const leaderboard = (limit = 10) =>
   call<LeaderRow[]>(db().from("leaderboard").select("*").order("rank").limit(limit));
+
+/* ───────── admin (every call re-checks the passcode on the server) ───────── */
+
+/** Typing this name opens the admin passcode prompt; the passcode, not the name, grants admin. */
+export const isAdminName = (name: string) => name.replace(/\s+/g, "").toLowerCase() === "hridaybekaladmin";
+
+export type AdminPlayer = { id: string; name: string; created_at: string; found: number; ornaments: number };
+
+async function admin<T = true>(fn: string, args: Record<string, unknown>): Promise<T> {
+  const r = await call<{ ok?: T; error?: string }>(db().rpc(fn, args));
+  if (r.error) throw new GameError(r.error);
+  return r.ok as T;
+}
+
+export const adminCheck = (code: string) => admin("admin_check", { p_code: code });
+export const adminPlayers = (code: string) => admin<AdminPlayer[]>("admin_players", { p_code: code });
+export const adminDeleteOrnament = (code: string, anchor: string) => admin("admin_delete_ornament", { p_code: code, p_anchor: anchor });
+/** player null = everyone */
+export const adminResetFinds = (code: string, player: string | null) => admin("admin_reset_finds", { p_code: code, p_player: player });
+export const adminDeletePlayer = (code: string, player: string) => admin("admin_delete_player", { p_code: code, p_player: player });

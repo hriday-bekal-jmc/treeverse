@@ -12,10 +12,12 @@ type Game = {
   ornaments: Record<string, api.Ornament>;
   /** last Santa found here (for the toast), with performance.now() */
   justFound: { santa: number; at: number } | null;
+  /** admin passcode for this tab only (never saved); the server checks it on every admin call */
+  adminCode: string | null;
 };
 
 export const useGame = create<Game>()(
-  persist(() => ({ player: null, found: [], ornaments: {}, justFound: null }) as Game, {
+  persist(() => ({ player: null, found: [], ornaments: {}, justFound: null, adminCode: null }) as Game, {
     name: "tv:player",
     // only the pointer to your account lives on the device; finds and ornaments always come from the server
     partialize: (s) => ({ player: s.player }),
@@ -37,8 +39,14 @@ export function leave() {
 export async function refresh() {
   const { player } = useGame.getState();
   try {
-    const [found, list] = await Promise.all([player ? api.myFinds(player.id) : Promise.resolve([]), api.allOrnaments()]);
-    useGame.setState({ found, ornaments: Object.fromEntries(list.map((o) => [o.anchor_key, o])) });
+    const [found, list, exists] = await Promise.all([
+      player ? api.myFinds(player.id) : Promise.resolve([]),
+      api.allOrnaments(),
+      player ? api.playerExists(player.id) : Promise.resolve(true),
+    ]);
+    // an admin removed this player: forget them here so the name box comes back
+    if (!exists && useGame.getState().player?.id === player?.id) leave();
+    useGame.setState({ found: exists ? found : [], ornaments: Object.fromEntries(list.map((o) => [o.anchor_key, o])) });
   } catch (e) {
     if (e instanceof api.GameError && e.code === "offline") return;
     console.warn("refresh failed", e);
@@ -70,3 +78,21 @@ export async function hangOrnament(o: { anchor: string; kind: api.OrnamentKind; 
 
 export const myOrnamentCount = (s: Game) =>
   s.player ? Object.values(s.ornaments).filter((o) => o.player_id === s.player!.id).length : 0;
+
+export async function adminLogin(code: string) {
+  await api.adminCheck(code);
+  useGame.setState({ adminCode: code });
+}
+
+export const adminLogout = () => useGame.setState({ adminCode: null });
+
+/** Run an admin action with the stored passcode, then reload the shared state. */
+export async function asAdmin<T>(fn: (code: string) => Promise<T>) {
+  const code = useGame.getState().adminCode;
+  if (!code) throw new api.GameError("admin_denied");
+  try {
+    return await fn(code);
+  } finally {
+    await refresh();
+  }
+}

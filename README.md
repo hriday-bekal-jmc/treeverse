@@ -42,14 +42,17 @@ node scripts/shots.mjs http://localhost:3000 ./shots   # desktop + mobile screen
 
 ## Database
 
-One migration: `supabase/migrations/20261208000100_game.sql`. `pnpm test` runs it in PGlite (in-process Postgres 17) as
+Migrations: `supabase/migrations/*_game.sql` (players, finds, ornaments) and `*_admin.sql` (passcode-gated admin
+tools; type the name `HRIDAYBEKALADMIN` in the app to get the passcode prompt — decision 0007). `pnpm test` runs it in PGlite (in-process Postgres 17) as
 the `anon` role and checks accounts, Santa finds, leaderboard order and ornament locking. It does not replace testing on Supabase itself.
 
 ### Set up Supabase (free)
 
 1. Create a project at [supabase.com](https://supabase.com) (Free plan; region close to the office, e.g. Tokyo).
-2. **SQL Editor → New query**: paste the whole migration file and run it once.
+2. **SQL Editor → New query**: paste each file in `supabase/migrations/` (in name order) and run it once.
    (Or with the CLI: `npx supabase login`, `npx supabase link --project-ref <ref>`, `npx supabase db push`.)
+   Then set the admin passcode (12+ characters, keep it out of Git and chat):
+   `select private.set_admin_passcode('your long passcode');`
 3. **Project Settings → API Keys**: copy the project URL and the **publishable** key (`sb_publishable_…`, or the legacy
    `anon` key) into `.env.local` (and into your host's env vars when deploying). Never use the secret / service_role key here.
 4. Restart `pnpm dev`. The tree page now asks for a name.

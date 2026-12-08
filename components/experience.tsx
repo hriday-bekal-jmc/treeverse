@@ -6,8 +6,21 @@ import { AnimatePresence, motion } from "motion/react";
 import { Stage, Wordmark } from "./stage";
 import { buildAnchors, type Anchor, type Band, type Region } from "@/features/tree/geometry";
 import { skipIntro, useViewer, type LightMode, type Quality } from "@/stores/viewer";
-import { enterAs, hangOrnament, leave, myOrnamentCount, refresh, useGame } from "@/stores/game";
-import { backendReady, MESSAGE_MAX, ORNAMENT_LIMIT, SANTA_COUNT, type Ornament, type OrnamentKind } from "@/lib/game";
+import { adminLogin, adminLogout, asAdmin, enterAs, hangOrnament, leave, myOrnamentCount, refresh, useGame } from "@/stores/game";
+import {
+  adminDeleteOrnament,
+  adminDeletePlayer,
+  adminPlayers,
+  adminResetFinds,
+  backendReady,
+  isAdminName,
+  MESSAGE_MAX,
+  ORNAMENT_LIMIT,
+  SANTA_COUNT,
+  type AdminPlayer,
+  type Ornament,
+  type OrnamentKind,
+} from "@/lib/game";
 import { Frost } from "./frost";
 import { adventDay, demoEvent } from "@/lib/event";
 
@@ -39,7 +52,10 @@ export default function Experience() {
             </span>
           )}
         </div>
-        <SettingsButton />
+        <div className="pointer-events-auto flex items-center gap-2">
+          <AdminButton />
+          <SettingsButton />
+        </div>
       </header>
 
       <SnowDay />
@@ -545,14 +561,17 @@ function NameGate() {
   const [hydrated, setHydrated] = useState(false);
   const [looking, setLooking] = useState(false);
   const [name, setName] = useState("");
+  const [passcode, setPasscode] = useState("");
+  const adminCode = useGame((s) => s.adminCode);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const asAdminName = isAdminName(name);
   useEffect(() => {
     // the saved name lives in localStorage, so only decide after hydration (no flash of the gate)
     // eslint-disable-next-line react-hooks/set-state-in-effect -- client-only storage read
     setHydrated(true);
   }, []);
-  const open = hydrated && !player && !looking;
+  const open = hydrated && !player && !looking && !adminCode;
   // hold the entrance at its first frame while the gate is up; it plays as the gate fades away
   useEffect(() => {
     if (!open) return;
@@ -572,7 +591,8 @@ function NameGate() {
     setBusy(true);
     setError(null);
     try {
-      await enterAs(name);
+      if (asAdminName) await adminLogin(passcode);
+      else await enterAs(name);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -619,7 +639,24 @@ function NameGate() {
                   placeholder="e.g. Aki Tanaka"
                   className="mt-3 h-12 w-full rounded-2xl border border-snow/15 bg-night/40 px-4 text-[16px] text-snow placeholder:text-snow-dim/50 focus:border-ice/60 focus:outline-none"
                 />
-                <p className="mt-2 text-xs text-snow-dim/80">Someone else has your name? Add your surname or team so it’s unique.</p>
+                {asAdminName ? (
+                  <>
+                    <label htmlFor="gate-passcode" className="mt-4 block text-sm text-snow-dim">
+                      Admin passcode
+                    </label>
+                    <input
+                      id="gate-passcode"
+                      type="password"
+                      required
+                      autoComplete="current-password"
+                      value={passcode}
+                      onChange={(e) => setPasscode(e.target.value)}
+                      className="mt-2 h-12 w-full rounded-2xl border border-gold/40 bg-night/40 px-4 text-[16px] text-snow focus:border-gold focus:outline-none"
+                    />
+                  </>
+                ) : (
+                  <p className="mt-2 text-xs text-snow-dim/80">Someone else has your name? Add your surname or team so it’s unique.</p>
+                )}
                 {error && (
                   <p role="alert" className="mt-3 text-sm text-[#ff9c9c]">
                     {error}
@@ -627,10 +664,10 @@ function NameGate() {
                 )}
                 <button
                   type="submit"
-                  disabled={busy || name.trim().length < 2}
+                  disabled={busy || name.trim().length < 2 || (asAdminName && !passcode)}
                   className="mt-5 h-12 w-full rounded-full bg-snow text-sm font-medium text-night transition-opacity disabled:opacity-50"
                 >
-                  {busy ? "Entering…" : "Enter"}
+                  {busy ? "Entering…" : asAdminName ? "Enter as admin" : "Enter"}
                 </button>
               </>
             ) : (
@@ -654,6 +691,16 @@ function NameGate() {
 
 function Me() {
   const player = useGame((s) => s.player);
+  const admin = useGame((s) => s.adminCode !== null);
+  if (admin)
+    return (
+      <div className="flex items-center justify-between gap-3 rounded-2xl bg-gold/10 px-4 py-3">
+        <p className="font-medium text-gold">Admin</p>
+        <button type="button" onClick={adminLogout} className="h-9 shrink-0 rounded-full border border-gold/40 px-3 text-xs hover:bg-gold/10">
+          Leave admin
+        </button>
+      </div>
+    );
   if (!player) return null;
   return (
     <div className="flex items-center justify-between gap-3 rounded-2xl bg-snow/[0.06] px-4 py-3">
@@ -676,7 +723,13 @@ function BranchBody({ anchorKey }: { anchorKey: string }) {
   const o = useGame((s) => s.ornaments[anchorKey]);
   const player = useGame((s) => s.player);
   const mine = useGame(myOrnamentCount);
-  if (o) return <OrnamentNote o={o} mine={o.player_id === player?.id} />;
+  if (o)
+    return (
+      <>
+        <OrnamentNote o={o} mine={o.player_id === player?.id} />
+        <AdminRemoveOrnament anchorKey={anchorKey} by={o.name} />
+      </>
+    );
   if (!backendReady) return <p className="mt-4 text-sm text-snow-dim">This branch is free. Hanging ornaments needs the game server.</p>;
   if (!player) return <p className="mt-4 text-sm text-snow-dim">This branch is free. Enter your name to hang an ornament here.</p>;
   if (mine >= ORNAMENT_LIMIT) return <p className="mt-4 text-sm text-snow-dim">This branch is free, but you’ve hung all {ORNAMENT_LIMIT} of your ornaments.</p>;
@@ -767,5 +820,157 @@ function HangForm({ anchorKey, left }: { anchorKey: string; left: number }) {
         {busy ? "Hanging…" : "Hang it here"}
       </button>
     </form>
+  );
+}
+
+/* ───────────── admin ───────────── */
+
+function AdminRemoveOrnament({ anchorKey, by }: { anchorKey: string; by: string }) {
+  const admin = useGame((s) => s.adminCode !== null);
+  const [error, setError] = useState<string | null>(null);
+  if (!admin) return null;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          if (!confirm(`Remove ${by}'s ornament from ${anchorKey}? The branch becomes free.`)) return;
+          asAdmin((c) => adminDeleteOrnament(c, anchorKey)).catch((e: Error) => setError(e.message));
+        }}
+        className="mt-3 h-10 w-full rounded-full border border-[#ff9c9c]/40 text-sm text-[#ffb4b4] hover:bg-[#ff9c9c]/10"
+      >
+        Remove ornament (admin)
+      </button>
+      {error && <p role="alert" className="mt-2 text-sm text-[#ff9c9c]">{error}</p>}
+    </>
+  );
+}
+
+function AdminButton() {
+  const admin = useGame((s) => s.adminCode !== null);
+  const ref = useRef<HTMLDialogElement>(null);
+  if (!admin) return null;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => ref.current?.showModal()}
+        className="h-11 rounded-full border border-gold/40 bg-gold/10 px-4 font-mono text-[11px] uppercase tracking-[0.18em] text-gold"
+      >
+        Admin
+      </button>
+      <AdminPanel dialog={ref} />
+    </>
+  );
+}
+
+/** Everyone's progress and every ornament, with the tools to fix things. Each action is confirmed first. */
+function AdminPanel({ dialog }: { dialog: React.RefObject<HTMLDialogElement | null> }) {
+  const [players, setPlayers] = useState<AdminPlayer[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const ornaments = useGame((s) => s.ornaments);
+  const load = () =>
+    asAdmin(adminPlayers).then(
+      (p) => (setPlayers(p), setError(null)),
+      (e: Error) => setError(e.message),
+    );
+  const act = (question: string, fn: (code: string) => Promise<unknown>) => {
+    if (!confirm(question)) return;
+    asAdmin(fn).then(load, (e: Error) => setError(e.message));
+  };
+  const list = Object.values(ornaments).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby="admin-title"
+      onToggle={(e) => (e.currentTarget as HTMLDialogElement).open && void load()}
+      className="pop glass glass-solid m-auto max-h-[88svh] w-[min(96vw,44rem)] overflow-y-auto rounded-3xl p-0 text-snow backdrop:bg-night/60 backdrop:backdrop-blur-sm"
+      onClick={(e) => e.target === e.currentTarget && dialog.current?.close()}
+    >
+      <div className="p-6">
+        <div className="flex items-start justify-between">
+          <div>
+            <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-gold">Admin</p>
+            <h2 id="admin-title" className="mt-1 font-display text-3xl">
+              Players & ornaments
+            </h2>
+          </div>
+          <form method="dialog">
+            <IconButton label="Close admin">
+              <Svg d="M6 6l12 12M18 6L6 18" />
+            </IconButton>
+          </form>
+        </div>
+        {error && (
+          <p role="alert" className="mt-3 text-sm text-[#ff9c9c]">
+            {error}
+          </p>
+        )}
+
+        <section className="mt-6">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="font-mono text-[10px] uppercase tracking-[0.22em] text-snow-dim">Players · {players?.length ?? "…"}</h3>
+            <button
+              type="button"
+              onClick={() => act("Restart the Santa hunt for EVERYONE? All finds are deleted and the leaderboard empties.", (c) => adminResetFinds(c, null))}
+              className="h-9 rounded-full border border-[#ff9c9c]/40 px-3 text-xs text-[#ffb4b4] hover:bg-[#ff9c9c]/10"
+            >
+              Restart hunt for everyone
+            </button>
+          </div>
+          <ul className="mt-3 divide-y divide-snow/10">
+            {players?.length === 0 && <li className="py-3 text-sm text-snow-dim">Nobody has entered yet.</li>}
+            {players?.map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
+                <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
+                <span className="font-mono text-xs text-snow-dim">
+                  🎅 {p.found}/{SANTA_COUNT} · 🎄 {p.ornaments} · {new Date(p.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                </span>
+                <button
+                  type="button"
+                  disabled={p.found === 0}
+                  onClick={() => act(`Reset ${p.name}'s Santa finds?`, (c) => adminResetFinds(c, p.id))}
+                  className="h-9 rounded-full border border-snow/20 px-3 text-xs hover:bg-snow/10 disabled:opacity-40"
+                >
+                  Reset finds
+                </button>
+                <button
+                  type="button"
+                  onClick={() => act(`Delete ${p.name}? Their finds and ornaments are removed too. They can enter again later as a new player.`, (c) => adminDeletePlayer(c, p.id))}
+                  className="h-9 rounded-full border border-[#ff9c9c]/40 px-3 text-xs text-[#ffb4b4] hover:bg-[#ff9c9c]/10"
+                >
+                  Delete
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="mt-6">
+          <h3 className="font-mono text-[10px] uppercase tracking-[0.22em] text-snow-dim">Ornaments · {list.length}</h3>
+          <ul className="mt-3 divide-y divide-snow/10">
+            {list.length === 0 && <li className="py-3 text-sm text-snow-dim">No ornaments yet.</li>}
+            {list.map((o) => (
+              <li key={o.anchor_key} className="flex items-start gap-3 py-3">
+                <span className="mt-1.5 size-3 shrink-0 rounded-full" style={{ background: o.color }} aria-hidden />
+                <div className="min-w-0 flex-1">
+                  <p className="break-words text-sm">“{o.message}”</p>
+                  <p className="mt-0.5 font-mono text-[11px] text-snow-dim">
+                    {o.name} · {o.anchor_key} · {KIND_LABEL[o.kind]}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => act(`Remove ${o.name}'s ornament from ${o.anchor_key}?`, (c) => adminDeleteOrnament(c, o.anchor_key))}
+                  className="h-9 shrink-0 rounded-full border border-[#ff9c9c]/40 px-3 text-xs text-[#ffb4b4] hover:bg-[#ff9c9c]/10"
+                >
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </dialog>
   );
 }
