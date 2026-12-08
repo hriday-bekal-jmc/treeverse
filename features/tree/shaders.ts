@@ -38,7 +38,7 @@ export const foliage = {
       vec2 c = gl_PointCoord - 0.5;
       float d = length(c);
       if (d > 0.5) discard;
-      float sph = sqrt(1.0 - 4.0 * d * d); // shade each needle cluster like a tiny sphere
+      float sph = sqrt(max(1.0 - 4.0 * d * d, 0.0)); // sphere-shade each needle cluster (max: negative root = NaN on D3D -> Bloom flashes whole frame)
       vec3 col = vColor * vShade * (0.45 + 0.75 * sph) + vec3(0.55, 0.7, 1.0) * vWarm * 0.03;
       col = mix(col, vec3(0.72, 0.86, 1.0) * (0.45 + 0.6 * sph) * vShade, vFrost * 0.7);
       col += vec3(0.7, 0.9, 1.4) * vCrest * 1.6;
@@ -211,7 +211,7 @@ export const tufts = {
       vec2 c = gl_PointCoord - 0.5;
       float d = length(c);
       if (d > 0.5) discard;
-      float sph = sqrt(1.0 - 4.0 * d * d);
+      float sph = sqrt(max(1.0 - 4.0 * d * d, 0.0)); // max(): edge rounding can go negative; a negative root is NaN on D3D/AMD, and Bloom smears one NaN pixel over the whole frame
       vec3 col = mix(vec3(0.36, 0.46, 0.64), vec3(0.97), vShade) * (0.5 + 0.48 * sph);
       gl_FragColor = vec4(col, 1.0);
       ${finish}

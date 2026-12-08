@@ -98,3 +98,9 @@ describe("snowflakes", () => {
     for (const g of gaps) expect(g).toBeLessThan(0.07);
   });
 });
+
+it("shaders never sqrt a possibly-negative value (NaN on D3D -> bloom flashes the frame)", async () => {
+  const S = await import("@/features/tree/shaders");
+  const src = JSON.stringify(S);
+  expect(src.match(/sqrt\((?!max\()/g) ?? []).toEqual([]);
+});
