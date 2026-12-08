@@ -9,10 +9,13 @@ import { useReducedMotion } from "motion/react";
 import * as THREE from "three";
 import { Atmosphere, Tree, anchorByKey, scrollProgress } from "./Tree";
 import { effectiveTier, useViewer } from "@/stores/viewer";
+import { introSeconds, introState } from "./intro";
 
 export type SceneMode = "hero" | "explore";
 
-export default function Scene({ mode }: { mode: SceneMode }) {
+type Props = { mode: SceneMode; active: boolean; onReady: () => void; onLost: () => void };
+
+export default function Scene({ mode, active, onReady, onLost }: Props) {
   const motion = !useReducedMotion();
   const tier = useViewer(effectiveTier);
   const set = useViewer((s) => s.set);
@@ -28,25 +31,22 @@ export default function Scene({ mode }: { mode: SceneMode }) {
 
   return (
     <Canvas
-      frameloop={motion ? "always" : "demand"}
+      frameloop={!active ? "never" : motion ? "always" : "demand"}
       dpr={[1, maxDpr]}
       camera={{ position: [0, 5.5, 15], fov: 36, near: 0.1, far: 120 }}
       gl={{ antialias: tier === "low", powerPreference: "high-performance", alpha: false }}
       onCreated={({ gl }) => {
         gl.domElement.addEventListener("webglcontextlost", (e) => {
           e.preventDefault();
-          set({ contextLost: true });
+          onLost();
         });
-        requestAnimationFrame(() => set({ ready: true }));
+        requestAnimationFrame(onReady);
       }}
       aria-hidden
     >
       <color attach="background" args={["#01040d"]} />
       <PerformanceMonitor onDecline={() => useViewer.getState().quality === "auto" && set({ tier: "low" })} />
-      <hemisphereLight args={["#dbe9ff", "#0a1424", 0.6]} />
-      <directionalLight position={[3, 6, 4]} intensity={1.3} color="#eef4ff" />
-      <pointLight position={[0, 1.1, 0]} intensity={4} distance={4.5} color="#cfe3ff" />
-      <pointLight position={[0, 0.25, 1.4]} intensity={1.2} distance={2.5} color="#ffd59a" />
+      <Lighting mode={mode} />
       <Environment resolution={128} frames={1}>
         <Lightformer form="ring" intensity={3} color="#eaf3ff" position={[0, 5, -3]} scale={4} />
         <Lightformer form="rect" intensity={2} color="#ffd48a" position={[-5, 2, 0]} rotation-y={Math.PI / 2} scale={[6, 2, 1]} />
@@ -66,6 +66,26 @@ export default function Scene({ mode }: { mode: SceneMode }) {
         </EffectComposer>
       )}
     </Canvas>
+  );
+}
+
+/** Scene lights; during the entrance they come up with the light sweep (tree starts as a dark silhouette). */
+function Lighting({ mode }: { mode: SceneMode }) {
+  const group = useRef<THREE.Group>(null);
+  const scene = useThree((s) => s.scene);
+  useFrame(() => {
+    const lit = mode === "explore" ? introState(introSeconds(useViewer.getState().introAt, performance.now())).lit : 1;
+    const k = 0.1 + 0.9 * lit;
+    scene.environmentIntensity = k;
+    for (const l of group.current?.children ?? []) (l as THREE.Light).intensity = (l.userData.base as number) * k;
+  });
+  return (
+    <group ref={group}>
+      <hemisphereLight args={["#dbe9ff", "#0a1424", 0.6]} userData={{ base: 0.6 }} />
+      <directionalLight position={[3, 6, 4]} intensity={1.3} color="#eef4ff" userData={{ base: 1.3 }} />
+      <pointLight position={[0, 1.1, 0]} intensity={4} distance={4.5} color="#cfe3ff" userData={{ base: 4 }} />
+      <pointLight position={[0, 0.25, 1.4]} intensity={1.2} distance={2.5} color="#ffd59a" userData={{ base: 1.2 }} />
+    </group>
   );
 }
 

@@ -6,13 +6,22 @@ const finish = /* glsl */ `
   #include <colorspace_fragment>
 `;
 
+// Entrance light sweep: uLine rises from the trunk to the top. Below it = lit, above = dark silhouette;
+// the band right at the line glows. uLine = 99 when idle (everything lit, no glow).
+const sweep = /* glsl */ `
+  uniform float uLine;
+  float sweepLit(float y) { return 1.0 - smoothstep(uLine - 0.1, uLine + 0.12, y); }
+  float sweepEdge(float y) { return exp(-abs(y - uLine) * 9.0); }
+`;
+
 export const foliage = {
   vertex: /* glsl */ `
     attribute float aSize;
     attribute float aTip;
     uniform float uTime, uScale, uSway, uFrost;
     varying vec3 vColor;
-    varying float vShade, vWarm, vFrost, vCrest;
+    varying float vShade, vWarm, vFrost, vCrest, vLit, vEdge;
+    ${sweep}
     void main() {
       vec3 p = position;
       float sw = sin(uTime * 0.8 + p.y * 2.3 + p.x * 1.7) * 0.014 * aTip * uSway;
@@ -30,10 +39,12 @@ export const foliage = {
       float line = mix(3.5, 0.1, uFrost);
       vFrost = smoothstep(line - 0.3, line + 0.3, position.y) * (0.25 + 0.75 * aTip) * step(0.001, uFrost);
       vCrest = exp(-abs(position.y - line) * 9.0) * step(0.001, uFrost) * (1.0 - smoothstep(0.85, 1.0, uFrost)) * aTip;
+      vLit = sweepLit(position.y);
+      vEdge = sweepEdge(position.y) * (0.35 + 0.65 * aTip);
     }`,
   fragment: /* glsl */ `
     varying vec3 vColor;
-    varying float vShade, vWarm, vFrost, vCrest;
+    varying float vShade, vWarm, vFrost, vCrest, vLit, vEdge;
     void main() {
       vec2 c = gl_PointCoord - 0.5;
       float d = length(c);
@@ -42,6 +53,7 @@ export const foliage = {
       vec3 col = vColor * vShade * (0.45 + 0.75 * sph) + vec3(0.55, 0.7, 1.0) * vWarm * 0.03;
       col = mix(col, vec3(0.72, 0.86, 1.0) * (0.45 + 0.6 * sph) * vShade, vFrost * 0.7);
       col += vec3(0.7, 0.9, 1.4) * vCrest * 1.6;
+      col = col * mix(0.06, 1.0, vLit) + vec3(0.55, 0.8, 1.25) * vEdge * 1.1;
       gl_FragColor = vec4(col, 1.0);
       ${finish}
     }`,
@@ -53,6 +65,7 @@ export const bulbs = {
     uniform float uTime, uScale, uTwinkle, uSize;
     varying vec3 vColor;
     varying float vI;
+    ${sweep}
     void main() {
       vec4 mv = modelViewMatrix * vec4(position, 1.0);
       gl_Position = projectionMatrix * mv;
@@ -62,6 +75,7 @@ export const bulbs = {
       float coverage = clamp(px / 4.0, 0.0, 1.0); // keep energy constant when clamped
       float tw = sin(uTime * (0.35 + aPhase * 0.5) + aPhase * 40.0);
       vI = mix(1.0, 0.86 + 0.14 * tw, uTwinkle) * coverage;
+      vI *= sweepLit(position.y) * (1.0 + 1.6 * sweepEdge(position.y)); // each bulb pops on as the line passes
       vColor = color;
     }`,
   fragment: /* glsl */ `
@@ -195,7 +209,8 @@ export const tufts = {
     attribute float aOrder;
     attribute float aSize;
     uniform float uCoverage, uScale;
-    varying float vShade;
+    varying float vShade, vLit, vEdge;
+    ${sweep}
     void main() {
       float grow = clamp((uCoverage - aOrder) * 25.0, 0.0, 1.0);
       if (grow <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
@@ -204,15 +219,18 @@ export const tufts = {
       gl_PointSize = max(1.5, aSize * grow * uScale / -mv.z);
       vec3 n = normalize((modelMatrix * vec4(position.x, 1.2, position.z, 0.0)).xyz);
       vShade = clamp(dot(n, normalize(vec3(0.3, 0.9, 0.4))), 0.0, 1.0);
+      vLit = sweepLit(position.y);
+      vEdge = sweepEdge(position.y);
     }`,
   fragment: /* glsl */ `
-    varying float vShade;
+    varying float vShade, vLit, vEdge;
     void main() {
       vec2 c = gl_PointCoord - 0.5;
       float d = length(c);
       if (d > 0.5) discard;
       float sph = sqrt(max(1.0 - 4.0 * d * d, 0.0)); // max(): edge rounding can go negative; a negative root is NaN on D3D/AMD, and Bloom smears one NaN pixel over the whole frame
       vec3 col = mix(vec3(0.36, 0.46, 0.64), vec3(0.97), vShade) * (0.5 + 0.48 * sph);
+      col = col * mix(0.08, 1.0, vLit) + vec3(0.6, 0.85, 1.3) * vEdge * 0.9;
       gl_FragColor = vec4(col, 1.0);
       ${finish}
     }`,

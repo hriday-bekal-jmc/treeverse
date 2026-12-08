@@ -16,8 +16,8 @@ type Viewer = {
   showAnchors: boolean;
   selected: string | null;
   cam: CamRequest | null;
-  ready: boolean;
-  contextLost: boolean;
+  /** intro start (performance.now()); Infinity = waiting for the first frame; null = not playing */
+  introAt: number | null;
   /** performance.now() of the last shake (snow globe swirl) */
   shakeAt: number;
   /** performance.now() when the finale started, or null */
@@ -37,8 +37,7 @@ export const useViewer = create<Viewer>()(
       showAnchors: false,
       selected: null,
       cam: null,
-      ready: false,
-      contextLost: false,
+      introAt: null,
       shakeAt: -1e9,
       finaleAt: null,
       set: (p) => set(p),

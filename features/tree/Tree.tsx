@@ -18,6 +18,7 @@ import {
 } from "./geometry";
 import { armPoint, buildFlake, seedFromText } from "./snowflake";
 import * as S from "./shaders";
+import { INTRO_DONE, introSeconds, introState } from "./intro";
 import { effectiveTier, useViewer, type LightMode } from "@/stores/viewer";
 import { adventDay, demoEvent, snowCoverage } from "@/lib/event";
 
@@ -99,6 +100,10 @@ type Shared = {
   presence: { value: number };
   /** seconds since the gold sparkle burst; large = idle */
   burst: { value: number };
+  /** entrance light-sweep height (99 = idle) */
+  uLine: { value: number };
+  /** entrance: 0 = topper big in front of the camera .. 1 = home on the tree */
+  fly: { value: number };
 };
 
 const smooth = (a: number, b: number, x: number) => {
@@ -117,6 +122,8 @@ export function Tree({ mode, motion }: { mode: "hero" | "explore"; motion: boole
       uCoverage: { value: 0.3 },
       presence: { value: 1 },
       burst: { value: 99 },
+      uLine: { value: 99 },
+      fly: { value: 1 },
     }),
     [],
   );
@@ -157,6 +164,14 @@ export function Tree({ mode, motion }: { mode: "hero" | "explore"; motion: boole
       wasMissing.current = false;
       if (motion) shared.burst.value = 0;
     }
+    // entrance (explore only): topper flies home, then the light sweep climbs the tree
+    const intro =
+      mode === "explore" ? introState(introSeconds(useViewer.getState().introAt, performance.now())) : INTRO_DONE;
+    if (intro === INTRO_DONE && mode === "explore" && useViewer.getState().introAt !== null && useViewer.getState().introAt !== Infinity)
+      useViewer.getState().set({ introAt: null });
+    if (shared.fly.value < 1 && intro.fly >= 1 && motion) shared.burst.value = 0; // gold sparkles as it lands
+    shared.fly.value = intro.fly;
+    shared.uLine.value = intro.line;
     shared.presence.value = presence;
     shared.uFrost.value = motion ? frost : frost > 0 ? 1 : 0;
     shared.uCoverage.value = Math.max(baseCoverage, frost);
@@ -386,6 +401,8 @@ function Skirt() {
 }
 
 /** Two crossed paper snowflakes with a gold gem, as on the real tree. Vanishes in the mystery, returns at the finale. */
+const UPRIGHT = new THREE.Quaternion();
+
 function Topper({ shared }: { shared: Shared }) {
   const geo = useGeometry(() => flakeGeometry(TOPPER_SEED, 0.035));
   const group = useRef<THREE.Group>(null);
@@ -396,19 +413,50 @@ function Topper({ shared }: { shared: Shared }) {
   );
   const haloMat = useShader(S.halo, haloUniforms, ADDITIVE);
   const shown = useRef(1);
-  useFrame((_, dt) => {
+  const rig = useRef<THREE.Group>(null);
+  const spin = useRef({ roll: 0, yaw: 0 });
+  const home = useMemo(() => new THREE.Vector3(0, TREE.starY, 0), []);
+  const start = useMemo(() => new THREE.Vector3(), []);
+  useFrame((state, dt) => {
     shown.current = THREE.MathUtils.damp(shown.current, shared.presence.value, 5, dt);
     const s = shown.current;
+    const fly = shared.fly.value;
+    const moving = shared.uTwinkle.value > 0;
+
+    // entrance: start big right in front of the camera, sized to fill ~80% of the short side
+    if (rig.current) {
+      if (fly < 1) {
+        const cam = state.camera as THREE.PerspectiveCamera;
+        const diameter = 0.27 * 2 * 1.05;
+        const fit = 0.8 * 2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * Math.min(1, cam.aspect);
+        cam.getWorldDirection(start).multiplyScalar(diameter / fit).add(cam.position);
+        rig.current.parent!.worldToLocal(start);
+        rig.current.position.lerpVectors(start, home, fly);
+        rig.current.position.y += Math.sin(Math.PI * fly) * 0.35; // gentle arc on the way back
+        rig.current.quaternion.copy(cam.quaternion).slerp(UPRIGHT, fly); // faces you, then settles upright
+        // fast spin that slows as it travels; 6-fold symmetry lets us ease the leftover to a whole sixth
+        spin.current.roll += dt * (0.25 + 3.4 * (1 - fly) ** 2);
+        const sixth = Math.PI / 3;
+        const rest = spin.current.roll % sixth;
+        rig.current.rotateZ(spin.current.roll - rest * THREE.MathUtils.smoothstep(fly, 0.7, 1));
+      } else {
+        rig.current.position.copy(home);
+        rig.current.quaternion.identity();
+        spin.current.roll = 0;
+      }
+    }
+    if (moving) spin.current.yaw += dt * 0.4 * fly; // idle turn fades in after landing
     if (group.current) {
       group.current.visible = s > 0.01;
       group.current.scale.setScalar(s);
-      group.current.rotation.y = shared.uTime.value * 0.4 + (1 - s) * 4; // spins in as it returns
+      group.current.rotation.y = Math.PI / 4 + spin.current.yaw + (1 - s) * 4; // spins in as it returns
     }
-    if (mat.current) mat.current.emissiveIntensity = 0.4 + 0.9 * s;
-    haloUniforms.uPower.value = s * 0.8;
+    const near = 0.8 + 0.2 * fly; // close to the lens: a bit dimmer, so bloom doesn't white out the screen
+    if (mat.current) mat.current.emissiveIntensity = (0.4 + 0.9 * s) * near;
+    haloUniforms.uPower.value = s * 0.8 * fly * fly;
   });
   return (
-    <group position={[0, TREE.starY, 0]}>
+    <group ref={rig} position={[0, TREE.starY, 0]}>
       <group ref={group}>
         <group scale={0.27}>
           <mesh geometry={geo} raycast={() => null}>

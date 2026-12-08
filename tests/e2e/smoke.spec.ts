@@ -40,3 +40,20 @@ test("snow globe toggle reveals shake; wish preview counts locally", async ({ pa
   await expect(page.getByText("17/240")).toBeVisible();
   await expect(page.getByRole("img", { name: "Your wish as a snowflake" })).toBeVisible();
 });
+
+test("tree stays visible across back/forward (pages are kept alive by Activity); intro is skippable", async ({ page }) => {
+  const sceneOpacity = () =>
+    page.evaluate(() => {
+      const c = [...document.querySelectorAll("canvas")].find((el) => el.offsetParent !== null);
+      return c ? Number(getComputedStyle(c.closest(".transition-opacity")!).opacity) : 0;
+    });
+  await page.goto("/");
+  await page.getByRole("link", { name: /Step inside/ }).first().click();
+  await page.getByRole("button", { name: "Skip intro" }).click();
+  await expect(page.getByRole("button", { name: "Branch list" })).toBeVisible();
+  await page.goBack();
+  await expect.poll(sceneOpacity, { timeout: 15_000 }).toBe(1);
+  await page.goForward();
+  await expect(page.getByRole("button", { name: "Skip intro" })).toBeVisible(); // replays on every entry
+  await expect.poll(sceneOpacity, { timeout: 15_000 }).toBe(1);
+});

@@ -104,3 +104,22 @@ it("shaders never sqrt a possibly-negative value (NaN on D3D -> bloom flashes th
   const src = JSON.stringify(S);
   expect(src.match(/sqrt\((?!max\()/g) ?? []).toEqual([]);
 });
+
+describe("entrance intro timeline", async () => {
+  const { INTRO_DONE, INTRO_END, introSeconds, introState } = await import("@/features/tree/intro");
+  it("starts with the flake at the camera and the tree dark, ends exactly at rest", () => {
+    expect(introState(0)).toMatchObject({ fly: 0, lit: 0 });
+    expect(introState(INTRO_END)).toBe(INTRO_DONE);
+    expect(introState(null)).toBe(INTRO_DONE);
+    expect(introSeconds(Infinity, 5000)).toBe(0); // waiting for first frame = held at t=0
+  });
+  it("the flake lands before the sweep finishes, and the sweep only climbs", () => {
+    let prev = -Infinity;
+    for (let t = 0; t < INTRO_END; t += 0.05) {
+      const s = introState(t);
+      expect(s.line).toBeGreaterThanOrEqual(prev);
+      prev = s.line;
+    }
+    expect(introState(INTRO_END - 0.01).fly).toBe(1);
+  });
+});

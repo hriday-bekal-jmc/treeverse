@@ -1,7 +1,8 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { useReducedMotion } from "motion/react";
 import { useViewer } from "@/stores/viewer";
 import type { SceneMode } from "@/features/tree/Scene";
 import { Flake } from "./flake";
@@ -43,31 +44,54 @@ export function Wordmark() {
 
 function hasWebGL() {
   try {
-    const c = document.createElement("canvas");
-    return !!(c.getContext("webgl2") || c.getContext("webgl"));
+    const g = document.createElement("canvas").getContext("webgl2") ?? document.createElement("canvas").getContext("webgl");
+    g?.getExtension("WEBGL_lose_context")?.loseContext(); // free it now; browsers cap live contexts (~16)
+    return !!g;
   } catch {
     return false;
   }
 }
 
-/** Fixed 3D stage. Poster first; scene fades in once the first frame is up. */
+/** Fixed 3D stage. Poster first; scene fades in once the first frame is up.
+ *  Next keeps visited pages alive but hidden (React Activity): effects clean up on hide and re-run on show,
+ *  while the canvas itself survives. So canvas state is per-stage (not global), and a hidden stage stops rendering. */
 export function Stage({ mode, fallback }: { mode: SceneMode; fallback?: ReactNode }) {
   const [gl, setGl] = useState<"checking" | "ok" | "none">("checking");
-  const ready = useViewer((s) => s.ready);
-  const lost = useViewer((s) => s.contextLost);
+  const [ready, setReady] = useState(false);
+  const [lost, setLost] = useState(false);
+  const [active, setActive] = useState(true);
+  const reduce = useReducedMotion();
+  const intro = mode === "explore" && gl === "ok" && !reduce && !lost;
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot capability probe, browser-only
     setGl(hasWebGL() ? "ok" : "none");
-    return () => useViewer.getState().set({ ready: false });
   }, []);
 
+  useLayoutEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- tracks Activity visibility
+    setActive(true);
+    return () => setActive(false);
+  }, []);
+
+  // the entrance plays every time you step into the tree; held at t=0 until the first frame
+  useEffect(() => {
+    if (!intro) return;
+    const v = useViewer.getState();
+    v.request({ kind: "reset" });
+    v.set({ introAt: Infinity });
+    return () => useViewer.getState().set({ introAt: null });
+  }, [intro]);
+  useEffect(() => {
+    if (intro && ready && useViewer.getState().introAt === Infinity) useViewer.getState().set({ introAt: performance.now() });
+  }, [intro, ready]);
+
   return (
-    <div className="fixed inset-0">
+    <div className="fixed inset-0" onPointerDown={() => useViewer.getState().introAt !== null && useViewer.getState().set({ introAt: null })}>
       <Poster shifted={mode === "hero"} />
       {gl === "ok" && !lost && (
         <div className={`absolute inset-0 transition-opacity duration-[1600ms] ease-out ${ready ? "opacity-100" : "opacity-0"}`}>
-          <Scene mode={mode} />
+          <Scene mode={mode} active={active} onReady={() => setReady(true)} onLost={() => setLost(true)} />
         </div>
       )}
       {(gl === "none" || lost) && fallback}

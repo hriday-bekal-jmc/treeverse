@@ -40,6 +40,7 @@ export default function Experience() {
       <SnowDay />
 
       <Hint />
+      <SkipIntro />
       <SelectedCard />
       <Dock onOpenList={openList} />
       <BranchList ref={listRef} />
@@ -74,14 +75,16 @@ const Svg = ({ d }: { d: string }) => (
 function Dock({ onOpenList }: { onOpenList: () => void }) {
   const showAnchors = useViewer((s) => s.showAnchors);
   const globe = useViewer((s) => s.globe);
+  const playing = useViewer((s) => s.introAt !== null);
   const { set, request } = useViewer.getState();
   useShake(globe);
   return (
     <motion.nav
       aria-label="Tree controls"
+      inert={playing}
       initial={{ y: 80, opacity: 0 }}
-      animate={{ y: 0, opacity: 1 }}
-      transition={{ duration: 1.1, ease: EASE, delay: 0.6 }}
+      animate={playing ? { y: 80, opacity: 0 } : { y: 0, opacity: 1 }}
+      transition={{ duration: 1.1, ease: EASE, delay: playing ? 0 : 0.3 }}
       className="glass fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-full p-1.5"
     >
       <IconButton label="Reset view" onClick={() => request({ kind: "reset" })}>
@@ -384,19 +387,41 @@ function SnowDay() {
       return () => clearTimeout(t);
     }
   }, []);
+  const playing = useViewer((s) => s.introAt !== null);
   if (day === null) return null;
   const text = day === 0 ? "Snow starts on 1 December" : day >= 25 ? "Christmas · fully snowed in" : `Advent snow · day ${day} of 25`;
   return (
-    <p className="pointer-events-none fixed left-4 top-[calc(max(1rem,env(safe-area-inset-top))+3.25rem)] z-20 font-mono text-[10px] uppercase tracking-[0.18em] text-snow-dim sm:left-6">
+    <p className={`pointer-events-none fixed left-4 top-[calc(max(1rem,env(safe-area-inset-top))+3.25rem)] z-20 transition-opacity duration-1000 ${playing ? "opacity-0" : "opacity-100"} font-mono text-[10px] uppercase tracking-[0.18em] text-snow-dim sm:left-6`}>
       {text}
     </p>
   );
 }
 
+function SkipIntro() {
+  const playing = useViewer((s) => s.introAt !== null);
+  return (
+    <AnimatePresence>
+      {playing && (
+        <motion.button
+          type="button"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1, transition: { delay: 1.2, duration: 1 } }}
+          exit={{ opacity: 0, transition: { duration: 0.4 } }}
+          onClick={() => useViewer.getState().set({ introAt: null })}
+          className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-1/2 z-30 h-11 -translate-x-1/2 rounded-full px-5 font-mono text-[10px] uppercase tracking-[0.22em] text-snow-dim transition-colors hover:text-snow"
+        >
+          Skip intro
+        </motion.button>
+      )}
+    </AnimatePresence>
+  );
+}
+
 function Hint() {
   const [show, setShow] = useState(false);
+  const playing = useViewer((s) => s.introAt !== null);
   useEffect(() => {
-    if (localStorage.getItem("tv:hinted")) return;
+    if (playing || localStorage.getItem("tv:hinted")) return;
     const on = setTimeout(() => setShow(true), 1800);
     const off = setTimeout(() => setShow(false), 9000);
     const dismiss = () => setShow(false);
@@ -407,7 +432,7 @@ function Hint() {
       clearTimeout(off);
       window.removeEventListener("pointerdown", dismiss);
     };
-  }, []);
+  }, [playing]);
   return (
     <AnimatePresence>
       {show && (
