@@ -8,6 +8,12 @@ const finish = /* glsl */ `
 
 // Entrance light sweep: uLine falls from the topper to the ground. Above it = lit, below = dark silhouette;
 // the band right at the line glows. uLine = -99 when idle (everything lit, no glow).
+// Camera inside the tree (zoomed into a branch): point sprites right at the lens would fill the screen as giant
+// discs, so they shrink away inside ~1.2 m and vanish at 0.3 m — you see *through* the needles, into the tree.
+const near = /* glsl */ `
+  float nearFade(float z) { return smoothstep(0.3, 1.2, z); }
+`;
+
 const sweep = /* glsl */ `
   uniform float uLine;
   float sweepLit(float y) { return smoothstep(uLine - 0.12, uLine + 0.1, y); }
@@ -22,13 +28,16 @@ export const foliage = {
     varying vec3 vColor;
     varying float vShade, vWarm, vFrost, vCrest, vLit, vEdge;
     ${sweep}
+    ${near}
     void main() {
       vec3 p = position;
       float sw = sin(uTime * 0.8 + p.y * 2.3 + p.x * 1.7) * 0.014 * aTip * uSway;
       p.x += sw; p.z += sw * 0.7; p.y += sw * 0.3;
       vec4 mv = modelViewMatrix * vec4(p, 1.0);
       gl_Position = projectionMatrix * mv;
-      gl_PointSize = max(1.0, aSize * uScale / -mv.z);
+      float nf = nearFade(-mv.z);
+      if (nf <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
+      gl_PointSize = max(1.0, min(aSize * uScale / -mv.z, uScale * 0.06) * nf);
       vec3 n = normalize((modelMatrix * vec4(p.x, 0.5 * length(p.xz) + 0.15, p.z, 0.0)).xyz);
       float lam = max(dot(n, normalize(vec3(0.45, 0.75, 0.55))), 0.0);
       float rim = pow(max(1.0 - abs(dot(n, normalize(-mv.xyz))), 0.0), 3.0);
@@ -71,7 +80,7 @@ export const bulbs = {
       gl_Position = projectionMatrix * mv;
       float px = uSize * uScale / -mv.z;
       // never smaller than ~4px: sub-pixel cores pop in and out between frames and bloom amplifies it
-      gl_PointSize = max(px, 4.0);
+      gl_PointSize = max(min(px, uScale * 0.05), 4.0); // capped: a bulb at the lens is a glow, not a wall of light
       float coverage = clamp(px / 4.0, 0.0, 1.0); // keep energy constant when clamped
       float tw = sin(uTime * (0.35 + aPhase * 0.5) + aPhase * 40.0);
       vI = mix(1.0, 0.86 + 0.14 * tw, uTwinkle) * coverage;
@@ -133,6 +142,7 @@ export const sky = {
     }`,
   fragment: /* glsl */ `
     uniform vec3 uZenith, uHorizon, uGlow, uMoon;
+    uniform float uTime, uAurora;
     varying vec3 vDir;
     float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float vn(vec2 p) {
@@ -144,6 +154,24 @@ export const sky = {
       float h = d.y;
       vec3 col = mix(uHorizon, uZenith, smoothstep(-0.05, 0.55, h));
       col += uGlow * exp(-abs(h) * 9.0) * 0.6;
+      // aurora: two folded curtains low in the north (behind the tree, right of the moon). Rays vary only across
+      // the curtain, never in time faster than a slow drift, so nothing flickers; kept well under Bloom's threshold.
+      float da = atan(d.z, d.x) + 1.25;
+      da = atan(sin(da), cos(da));
+      float win = exp(-da * da * 1.3) * step(0.0, h);
+      vec3 aur = vec3(0.0);
+      for (int k = 0; k < 2; k++) {
+        float fk = float(k);
+        float u = da * (3.0 + fk) + fk * 4.0;
+        float base = 0.07 + fk * 0.055 + 0.04 * sin(u * 1.3 + uTime * 0.045 + fk) + 0.022 * sin(u * 3.1 - uTime * 0.07);
+        float v = h - base;
+        float body = smoothstep(-0.008, 0.012, v) * exp(-max(v, 0.0) * (10.0 - fk * 3.0));
+        float rays = (0.45 + 0.55 * vn(vec2(u * 9.0 + uTime * 0.05, fk * 7.0))) * (0.7 + 0.3 * vn(vec2(u * 26.0 - uTime * 0.08, 3.0)));
+        vec3 c = mix(vec3(0.12, 1.0, 0.5), vec3(0.15, 0.75, 0.95), smoothstep(0.0, 0.09, v));
+        c = mix(c, vec3(0.6, 0.3, 1.0), smoothstep(0.07, 0.22, v));
+        aur += c * body * rays * (0.6 - fk * 0.22);
+      }
+      col += aur * win * uAurora * 0.5;
       // moon: a soft-edged disc with faint maria, a tight halo and a wide cool glow
       float c = max(dot(d, uMoon), 0.0);
       vec3 t1 = normalize(cross(uMoon, vec3(0.0, 1.0, 0.0)));
@@ -206,12 +234,13 @@ export const tufts = {
     uniform float uCoverage, uScale;
     varying float vShade, vLit, vEdge;
     ${sweep}
+    ${near}
     void main() {
-      float grow = clamp((uCoverage - aOrder) * 25.0, 0.0, 1.0);
-      if (grow <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
       vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      float grow = clamp((uCoverage - aOrder) * 25.0, 0.0, 1.0) * nearFade(-mv.z);
+      if (grow <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
       gl_Position = projectionMatrix * mv;
-      gl_PointSize = max(1.5, aSize * grow * uScale / -mv.z);
+      gl_PointSize = max(1.5, min(aSize * uScale / -mv.z, uScale * 0.06) * grow);
       vec3 n = normalize((modelMatrix * vec4(position.x, 1.2, position.z, 0.0)).xyz);
       vShade = clamp(dot(n, normalize(vec3(0.3, 0.9, 0.4))), 0.0, 1.0);
       vLit = sweepLit(position.y);

@@ -750,22 +750,27 @@ export function Atmosphere({ motion, mode }: { motion: boolean; mode: "hero" | "
   const time = useMemo(() => ({ value: 0 }), []);
   const scale = useMemo(() => ({ value: 1 }), []);
   const twinkle = useMemo(() => ({ value: 1 }), []);
-  useFrame((state, dt) => {
-    if (motion) time.value += Math.min(dt, 0.1);
-    twinkle.value = motion ? 1 : 0;
-    const cam = state.camera as THREE.PerspectiveCamera;
-    scale.value = (state.size.height * state.viewport.dpr * 0.5) / Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2);
-  });
-
   const skyU = useMemo(
     () => ({
       uZenith: { value: new THREE.Color("#01040d") },
       uHorizon: { value: new THREE.Color("#0a1830") },
       uGlow: { value: new THREE.Color("#1c3b6b") },
       uMoon: { value: new THREE.Vector3(...WORLD.moonDir).normalize() },
+      uTime: time,
+      uAurora: { value: 0.45 },
     }),
-    [],
+    [time],
   );
+  useFrame((state, dt) => {
+    if (motion) time.value += Math.min(dt, 0.1);
+    twinkle.value = motion ? 1 : 0;
+    // aurora: a faint veil normally, full curtains in the "aurora" light mode; eased so switching modes glows in
+    const want = useViewer.getState().lights === "aurora" ? 1.15 : 0.45;
+    skyU.uAurora.value += (want - skyU.uAurora.value) * (motion ? 1 - Math.exp(-dt * 1.5) : 1);
+    const cam = state.camera as THREE.PerspectiveCamera;
+    scale.value = (state.size.height * state.viewport.dpr * 0.5) / Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2);
+  });
+
   const starsU = useMemo(() => ({ uTime: time, uTwinkle: twinkle }), [time, twinkle]);
   const density = useMemo(() => 0.35 + 0.65 * snowCoverage(adventDay(new Date(), demoEvent.timezone)), []);
   const snowU = useMemo(() => ({ uTime: time, uScale: scale, uHeight: { value: 7 }, uDensity: { value: density } }), [time, scale, density]);

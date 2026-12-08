@@ -190,3 +190,35 @@ export const trail = {
       gl_FragColor = vec4(vec3(1.0, 0.8, 0.45) * 1.4, g);
     }`,
 };
+
+/** Chimney smoke: puffs rise, swell, lean with the wind and thin out; only from lit (occupied) houses. */
+export const smoke = {
+  vertex: /* glsl */ `
+    attribute float aRand, aThresh;
+    uniform float uTime, uScale, uLit;
+    varying float vA, vR;
+    void main() {
+      float age = fract(uTime * 0.085 + aRand);
+      vec3 p = position;
+      p.y += age * 2.8;
+      p.x += age * age * 1.7 + sin(uTime * 0.5 + aRand * 20.0) * 0.18 * age;
+      p.z += age * age * 0.6 + cos(uTime * 0.37 + aRand * 13.0) * 0.12 * age;
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      gl_Position = projectionMatrix * mv;
+      float px = (0.22 + age * 1.15) * uScale / -mv.z;
+      gl_PointSize = max(px, 2.0);
+      float life = smoothstep(0.0, 0.1, age) * (1.0 - age) * (1.0 - age);
+      vA = life * step(aThresh, uLit) * clamp(px / 3.0, 0.0, 1.0) * exp(-max(-mv.z - 12.0, 0.0) * 0.04);
+      vR = aRand;
+    }`,
+  fragment: /* glsl */ `
+    varying float vA, vR;
+    ${noise}
+    void main() {
+      vec2 q = gl_PointCoord - 0.5;
+      float d = length(q);
+      float a = smoothstep(0.5, 0.05, d) * (0.6 + 0.4 * vnoise(q * 5.0 + vR * 40.0));
+      gl_FragColor = vec4(vec3(0.5, 0.56, 0.68), a * vA * 0.32);
+      ${finish}
+    }`,
+};

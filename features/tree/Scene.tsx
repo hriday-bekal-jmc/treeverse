@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Environment, Lightformer, OrbitControls, PerformanceMonitor } from "@react-three/drei";
+import { CameraControls, CameraControlsImpl, Environment, Lightformer, PerformanceMonitor } from "@react-three/drei";
 import { Bloom, EffectComposer, ToneMapping, Vignette } from "@react-three/postprocessing";
 import { ToneMappingMode } from "postprocessing";
 import { useReducedMotion } from "motion/react";
@@ -182,63 +182,93 @@ const HOME = { pos: new THREE.Vector3(0, 1.95, 6.6), target: new THREE.Vector3(0
 /** entrance: looking up at the treetop where the snowflake appears */
 const TOP = { pos: new THREE.Vector3(0, 2.55, 3.4), target: new THREE.Vector3(0, 2.95, 0) };
 
-/** Event viewer: damped orbit, bounded zoom, no ground penetration, fly-to on reset/focus requests. */
+/** where the orbit target may roam: the tree's volume (so you can dolly into any branch) plus a little margin */
+const BOUNDS = new THREE.Box3(new THREE.Vector3(-2.3, 0.15, -2.3), new THREE.Vector3(2.3, 3.7, 2.3));
+const { ACTION } = CameraControlsImpl;
+const IDLE_SPIN = 6; // seconds without input before the slow turntable resumes
+
+/**
+ * Event viewer: smooth orbit + zoom toward the cursor/pinch point + pan, target kept inside the tree's volume,
+ * so any branch (and whatever hides inside) can be reached. Fly-tos on reset/top/focus requests.
+ */
 function ExploreRig({ motion }: { motion: boolean }) {
-  const controls = useRef<React.ComponentRef<typeof OrbitControls>>(null);
+  const controls = useRef<CameraControlsImpl>(null);
   const cam = useViewer((s) => s.cam);
-  const fly = useRef<{ pos: THREE.Vector3; target: THREE.Vector3; rate: number } | null>({ pos: HOME.pos.clone(), target: HOME.target.clone(), rate: 3.2 });
-  const { camera, invalidate } = useThree();
+  const idle = useRef(-IDLE_SPIN + 2); // start the turntable soon after the entrance settles
+  const slow = useRef(false);
 
   useEffect(() => {
-    if (!cam) return;
-    if (cam.kind === "reset") fly.current = { pos: HOME.pos.clone(), target: HOME.target.clone(), rate: cam.slow ? 1.1 : 3.2 };
-    else if (cam.kind === "top") {
-      // cut straight to the treetop (no fly-in), so the entrance starts framed
-      camera.position.copy(TOP.pos);
-      controls.current?.target.copy(TOP.target);
-      controls.current?.update();
-      fly.current = null;
-    } else {
+    const c = controls.current;
+    if (!c) return;
+    c.setBoundary(BOUNDS);
+    c.boundaryFriction = 0.15;
+    c.mouseButtons.left = ACTION.ROTATE;
+    c.mouseButtons.right = ACTION.TRUCK;
+    c.mouseButtons.middle = ACTION.DOLLY;
+    c.mouseButtons.wheel = ACTION.DOLLY;
+    c.touches.one = ACTION.TOUCH_ROTATE;
+    c.touches.two = ACTION.TOUCH_DOLLY_TRUCK;
+    c.touches.three = ACTION.TOUCH_TRUCK;
+  }, []);
+
+  useEffect(() => {
+    const c = controls.current;
+    if (!c) return;
+    // first mount: start at home without a fly-in from the Canvas default camera
+    if (!cam) {
+      c.setLookAt(...HOME.pos.toArray(), ...HOME.target.toArray(), false);
+      return;
+    }
+    const go = (pos: THREE.Vector3, target: THREE.Vector3, smooth: boolean, slowly = false) => {
+      slow.current = slowly;
+      c.smoothTime = slowly ? 0.9 : 0.35;
+      void c.setLookAt(...pos.toArray(), ...target.toArray(), smooth && motion);
+    };
+    if (cam.kind === "reset") go(HOME.pos, HOME.target, true, !!cam.slow);
+    else if (cam.kind === "top") go(TOP.pos, TOP.target, false); // cut, so the entrance starts framed
+    else {
       const a = anchorByKey.get(cam.anchorKey);
       if (!a) return;
       const target = new THREE.Vector3(...a.position);
       const n = new THREE.Vector3(...a.normal).setY(0).normalize();
-      fly.current = { target, pos: target.clone().addScaledVector(n, 1.35).add(new THREE.Vector3(0, 0.25, 0)), rate: 3.2 };
+      go(target.clone().addScaledVector(n, 1.35).add(new THREE.Vector3(0, 0.25, 0)), target, true);
     }
-    if (controls.current) controls.current.autoRotate = false;
-    invalidate();
-  }, [cam, invalidate, camera]);
+    idle.current = cam.kind === "reset" ? 0 : -1e9; // after focusing a branch, stay put until the user moves
+  }, [cam, motion]);
 
   useFrame((_, dt) => {
     const c = controls.current;
-    const f = fly.current;
-    if (!c || !f) return;
-    const k = motion ? 1 - Math.exp(-dt * f.rate) : 1;
-    camera.position.lerp(f.pos, k);
-    c.target.lerp(f.target, k);
-    c.update();
-    if (camera.position.distanceTo(f.pos) < 0.01 && c.target.distanceTo(f.target) < 0.01) fly.current = null;
-    else invalidate();
+    if (!c || !motion) return;
+    idle.current += dt;
+    // gentle turntable when nobody is touching it; eases in so it never jerks
+    const k = Math.min(1, Math.max(0, (idle.current - IDLE_SPIN) / 3));
+    if (k > 0 && useViewer.getState().introAt === null) c.azimuthAngle += dt * 0.06 * k;
   });
 
   return (
-    <OrbitControls
+    <CameraControls
       ref={controls}
       makeDefault
-      enablePan={false}
-      enableDamping
-      dampingFactor={0.07}
-      rotateSpeed={0.55}
-      zoomSpeed={0.7}
-      minDistance={1.4}
-      maxDistance={10}
+      smoothTime={0.35}
+      draggingSmoothTime={0.12}
+      azimuthRotateSpeed={0.55}
+      polarRotateSpeed={0.55}
+      dollySpeed={0.6}
+      truckSpeed={1}
+      dollyToCursor
+      minDistance={0.6}
+      maxDistance={15}
       minPolarAngle={0.12 * Math.PI}
       maxPolarAngle={0.5 * Math.PI - 0.04}
-      autoRotate={motion}
-      autoRotateSpeed={0.35}
-      onStart={() => {
-        fly.current = null;
-        if (controls.current) controls.current.autoRotate = false;
+      // any input (drag, wheel, pinch) takes over: stop the turntable, drop the slow fly-in pace
+      onControl={() => {
+        idle.current = 0;
+        slow.current = false;
+        if (controls.current) controls.current.smoothTime = 0.35;
+      }}
+      onRest={() => {
+        if (slow.current && controls.current) controls.current.smoothTime = 0.35;
+        slow.current = false;
       }}
     />
   );

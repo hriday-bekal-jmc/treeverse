@@ -143,16 +143,37 @@ describe("village", async () => {
     expect(b).toEqual(a);
     expect(V.buildVillage(2025, 10).villagers).toEqual(a.villagers.slice(0, 10));
   });
-  it("keeps huts apart and clear of the path, market and pond", () => {
+  it("lays the town out on streets: buildings off the roads, the square, pond, paddock and each other", () => {
     const v = V.buildVillage();
     const [px, pz] = v.pond;
+    expect(v.huts.filter((h) => h.kind !== "house").map((h) => h.kind).sort()).toEqual(["bakery", "cocoa", "gifts", "stable", "toys", "workshop"]);
+    expect(v.stalls.length).toBeGreaterThanOrEqual(3);
+    expect(v.huts.length).toBeGreaterThan(25);
     v.huts.forEach((h, i) => {
-      expect(Math.hypot(h.x, h.z) - Math.max(h.w, h.d) / 2).toBeGreaterThan(V.WORLD.ring + 0.8);
-      expect(Math.hypot(h.x - px, h.z - pz)).toBeGreaterThan(V.POND.size + 1.5);
-      v.stalls.forEach((s) => expect(Math.hypot(h.x - s.x, h.z - s.z)).toBeGreaterThan(2.5));
-      v.huts.slice(i + 1).forEach((o) => expect(Math.hypot(h.x - o.x, h.z - o.z)).toBeGreaterThan(2.6));
+      // every wall corner stays off every street
+      for (const [sx, sz] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+        const lx = (sx * h.w) / 2;
+        const lz = (sz * h.d) / 2;
+        const x = h.x + Math.cos(h.rot) * lx + Math.sin(h.rot) * lz;
+        const z = h.z - Math.sin(h.rot) * lx + Math.cos(h.rot) * lz;
+        expect(V.streetDist(x, z).d).toBeGreaterThan(V.WORLD.street / 2);
+      }
+      expect(Math.hypot(h.x, h.z) - V.footprint(h)).toBeGreaterThan(V.WORLD.plaza + 0.5);
+      expect(Math.hypot(h.x - px, h.z - pz)).toBeGreaterThan(V.POND.size + 1.4);
+      expect(Math.hypot(h.x - v.paddock.x, h.z - v.paddock.z)).toBeGreaterThan(3);
+      v.stalls.forEach((s) => expect(Math.hypot(h.x - s.x, h.z - s.z)).toBeGreaterThan(1.8));
+      v.huts.slice(i + 1).forEach((o) => expect(Math.hypot(h.x - o.x, h.z - o.z)).toBeGreaterThan(V.footprint(h) + V.footprint(o) - 0.4));
     });
   });
+  it("puts walkers on the streets and the elves' shops exist", () => {
+    const v = V.buildVillage();
+    for (const st of V.STREETS) for (let s = 0; s < st.length; s += 0.5) expect(V.pathMask(V.streetAt(st, s).x, V.streetAt(st, s).z)).toBeGreaterThan(0.95);
+    expect(v.workshop.kind).toBe("workshop");
+    expect(v.gifts.kind).toBe("gifts");
+    expect(V.elfCount(1, false)).toBeGreaterThan(V.elfCount(0.15, false));
+    expect(V.buildVillage(2025, 48, 6).elves).toEqual(v.elves.slice(0, 6));
+  });
+
   it("ground is flat under the tree and footprints sit on the mesh", () => {
     for (const [x, z] of [[0, 0], [1, 0.5], [-1.2, -0.8]]) expect(Math.abs(V.groundHeight(x, z))).toBeLessThan(1e-9);
     const prints = V.buildFootprints();

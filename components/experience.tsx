@@ -446,7 +446,7 @@ function Hint() {
           transition={{ duration: 0.9, ease: EASE }}
           className="glass fixed left-1/2 top-24 z-20 -translate-x-1/2 whitespace-nowrap rounded-full px-5 py-2.5 text-sm text-snow"
         >
-          Drag to orbit · Pinch to zoom · Tap a branch
+          Drag to orbit · Zoom into any branch · Right-drag / two fingers to move · Tap a branch
         </motion.p>
       )}
     </AnimatePresence>
