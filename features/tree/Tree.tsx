@@ -661,6 +661,10 @@ function Picking({ groupRef }: { groupRef: React.RefObject<THREE.Group | null> }
     markers.current!.instanceMatrix.needsUpdate = true;
   }, []);
 
+  // a Santa hiding in the foliage sits inside this shell, so the shell is always hit first: let his tap through
+  const onSanta = (e: ThreeEvent<PointerEvent | MouseEvent>) =>
+    e.intersections.some((i) => i.object.userData.santa && i.object.parent?.visible);
+
   const toAnchor = (e: ThreeEvent<PointerEvent | MouseEvent>) => {
     local.copy(e.point);
     groupRef.current?.worldToLocal(local);
@@ -679,6 +683,10 @@ function Picking({ groupRef }: { groupRef: React.RefObject<THREE.Group | null> }
       <mesh
         position={[0, TREE.foliageBase + h / 2, 0]}
         onPointerMove={(e) => {
+          if (onSanta(e)) {
+            if (ghost.current) ghost.current.visible = false;
+            return;
+          }
           e.stopPropagation();
           const hit = toAnchor(e);
           if (hit && ghost.current) {
@@ -692,7 +700,7 @@ function Picking({ groupRef }: { groupRef: React.RefObject<THREE.Group | null> }
           document.body.style.cursor = "";
         }}
         onClick={(e) => {
-          if (e.delta > 6) return; // drag, not tap
+          if (e.delta > 6 || onSanta(e)) return; // drag, not tap; or a Santa's
           e.stopPropagation();
           const hit = toAnchor(e);
           if (hit) useViewer.getState().set({ selected: hit.key });

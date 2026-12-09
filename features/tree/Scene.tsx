@@ -301,6 +301,9 @@ function ExploreRig({ motion }: { motion: boolean }) {
       dollySpeed={0.6}
       truckSpeed={1}
       dollyToCursor
+      // pinching keeps moving toward your finger past minDistance (pushes the orbit point along), so you can get
+      // in among the branches to a Santa instead of stalling 0.6 m from wherever the orbit point happens to be
+      infinityDolly
       minDistance={0.6}
       maxDistance={15}
       minPolarAngle={0.12 * Math.PI}

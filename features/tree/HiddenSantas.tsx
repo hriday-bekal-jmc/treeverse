@@ -181,11 +181,12 @@ function Santa({ spot, motion }: { spot: SantaSpot; motion: boolean }) {
         </group>
       </group>
 
-      {/* generous invisible tap target (~0.15 m) */}
+      {/* generous invisible tap target (~0.15 m). userData.santa: the tree's branch picker steps aside for it */}
       <mesh
         position={[0, 0.45, 0]}
+        userData={{ santa: true }}
         onClick={(e) => {
-          if (e.delta > 6) return; // a drag, not a tap
+          if (e.delta > 6 || !root.current?.visible) return; // a drag, not a tap; or culled (raycasts ignore visibility)
           e.stopPropagation();
           if (!found) foundSanta(spot.id).catch((err) => console.warn(err));
         }}
