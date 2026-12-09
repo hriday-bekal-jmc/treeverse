@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Stage, Wordmark } from "./stage";
 import { buildAnchors, type Anchor, type Band, type Region } from "@/features/tree/geometry";
 import { skipIntro, useViewer, type LightMode, type Quality } from "@/stores/viewer";
-import { adminLogin, adminLogout, asAdmin, enterAs, hangOrnament, leave, myOrnamentCount, refresh, useGame } from "@/stores/game";
+import { adminLogin, adminLogout, askName, asAdmin, enterAs, hangOrnament, leave, myOrnamentCount, refresh, useGame } from "@/stores/game";
 import {
   adminDeleteOrnament,
   adminDeletePlayer,
@@ -448,6 +448,7 @@ function SantaHunt() {
   const player = useGame((s) => s.player);
   const found = useGame((s) => s.found.length);
   const just = useGame((s) => s.justFound);
+  const guest = useGame((s) => s.guest);
   const t = useT();
   const [cheer, setCheer] = useState<number | null>(null);
   useEffect(() => {
@@ -457,7 +458,17 @@ function SantaHunt() {
     const t = setTimeout(() => setCheer(null), 3500);
     return () => clearTimeout(t);
   }, [just]);
-  if (playing || !player) return null;
+  if (playing) return null;
+  if (!player)
+    return backendReady && guest ? (
+      <button
+        type="button"
+        onClick={askName}
+        className="glass fixed right-4 top-[calc(max(1rem,env(safe-area-inset-top))+3.75rem)] z-30 h-10 rounded-full px-4 text-xs font-medium text-snow sm:right-6"
+      >
+        🎅 {t.joinGame}
+      </button>
+    ) : null;
   const all = found >= SANTA_COUNT;
   return (
     <>
@@ -574,7 +585,6 @@ function useLiveGame() {
 function NameGate() {
   const player = useGame((s) => s.player);
   const [hydrated, setHydrated] = useState(false);
-  const [looking, setLooking] = useState(false);
   const [name, setName] = useState("");
   const [passcode, setPasscode] = useState("");
   const adminCode = useGame((s) => s.adminCode);
@@ -588,6 +598,7 @@ function NameGate() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- client-only storage read
     setHydrated(true);
   }, []);
+  const looking = useGame((s) => s.guest);
   const open = hydrated && !player && !looking && !adminCode;
   // hold the entrance at its first frame while the gate is up; it plays as the gate fades away
   useEffect(() => {
@@ -694,7 +705,7 @@ function NameGate() {
             )}
             <button
               type="button"
-              onClick={() => setLooking(true)}
+              onClick={() => useGame.setState({ guest: true })}
               className="mt-3 h-11 w-full rounded-full text-sm text-snow-dim transition-colors hover:text-snow"
             >
               {t.lookAround}

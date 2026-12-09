@@ -241,6 +241,7 @@ function ExploreRig({ motion }: { motion: boolean }) {
   const cam = useViewer((s) => s.cam);
   const idle = useRef(-IDLE_SPIN + 2); // start the turntable soon after the entrance settles
   const slow = useRef(false);
+  const touch = useMemo(() => isTouch(), []);
 
   useEffect(() => {
     const c = controls.current;
@@ -295,10 +296,11 @@ function ExploreRig({ motion }: { motion: boolean }) {
       ref={controls}
       makeDefault
       smoothTime={0.35}
-      draggingSmoothTime={0.12}
+      // fingers: follow more tightly and zoom further per pinch (a pinch moves far fewer pixels than a wheel)
+      draggingSmoothTime={touch ? 0.06 : 0.12}
       azimuthRotateSpeed={0.55}
       polarRotateSpeed={0.55}
-      dollySpeed={0.6}
+      dollySpeed={touch ? 1.1 : 0.6}
       truckSpeed={1}
       dollyToCursor
       // pinching keeps moving toward your finger past minDistance (pushes the orbit point along), so you can get

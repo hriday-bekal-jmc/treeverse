@@ -14,10 +14,12 @@ type Game = {
   justFound: { santa: number; at: number } | null;
   /** admin passcode for this tab only (never saved); the server checks it on every admin call */
   adminCode: string | null;
+  /** chose "Just look around": the name box stays closed until they ask to play (never saved) */
+  guest: boolean;
 };
 
 export const useGame = create<Game>()(
-  persist(() => ({ player: null, found: [], ornaments: {}, justFound: null, adminCode: null }) as Game, {
+  persist(() => ({ player: null, found: [], ornaments: {}, justFound: null, adminCode: null, guest: false }) as Game, {
     name: "tv:player",
     // only the pointer to your account lives on the device; finds and ornaments always come from the server
     partialize: (s) => ({ player: s.player }),
@@ -30,6 +32,9 @@ export async function enterAs(name: string) {
   await refresh();
   return p;
 }
+
+/** Guest wants to play after all: bring the name box back. */
+export const askName = () => useGame.setState({ guest: false });
 
 export function leave() {
   useGame.setState({ player: null, found: [] });
@@ -55,7 +60,9 @@ export async function refresh() {
 
 export async function foundSanta(santa: number) {
   const { player, found } = useGame.getState();
-  if (!player || found.includes(santa)) return;
+  // a guest tapping a Santa wants to play: ask for the name instead of ignoring the tap
+  if (!player) return void (api.backendReady && askName());
+  if (found.includes(santa)) return;
   // show it straight away; the server is the record
   useGame.setState({ found: [...found, santa], justFound: { santa, at: performance.now() } });
   try {
