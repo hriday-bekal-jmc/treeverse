@@ -37,11 +37,14 @@ export default function Scene({ mode, active, onBoot, onLost }: Props) {
 
   const mobile = isTouch();
   const maxDpr = tier === "low" ? 1.25 : mobile ? 1.35 : 2;
+  // when frames drop mid-session, render fewer pixels. Switching to the low tier then would rebuild the scene and
+  // recompile ~25 shaders: a 2 s freeze on a phone, which is worse than the slowness it was meant to fix
+  const [dprCap, setDprCap] = useState(2);
 
   return (
     <Canvas
       frameloop={!active ? "never" : motion ? "always" : "demand"}
-      dpr={[1, maxDpr]}
+      dpr={[Math.min(1, dprCap), Math.min(maxDpr, dprCap)]}
       camera={{ position: [0, 5.5, 15], fov: 36, near: 0.1, far: 120 }}
       gl={{ antialias: tier === "low", powerPreference: "high-performance", alpha: false }}
       shadows={tier === "high" && !mobile ? "soft" : false}
@@ -64,9 +67,11 @@ export default function Scene({ mode, active, onBoot, onLost }: Props) {
       aria-hidden
     >
       <color attach="background" args={["#01040d"]} />
-      <PerformanceMonitor onDecline={() => useViewer.getState().quality === "auto" && set({ tier: "low" })} />
+      <PerformanceMonitor
+        onDecline={() => useViewer.getState().quality === "auto" && setDprCap((c) => Math.max(0.75, Math.min(c, maxDpr) - 0.25))}
+      />
       <Lighting mode={mode} shadows={tier === "high" && !mobile} />
-      <BootReport onBoot={onBoot} />
+      <BootReport onBoot={onBoot} composer={tier === "high"} />
       <Environment resolution={128} frames={1}>
         <Lightformer form="ring" intensity={3} color="#eaf3ff" position={[0, 5, -3]} scale={4} />
         <Lightformer form="rect" intensity={2} color="#ffd48a" position={[-5, 2, 0]} rotation-y={Math.PI / 2} scale={[6, 2, 1]} />
@@ -94,7 +99,7 @@ export default function Scene({ mode, active, onBoot, onLost }: Props) {
 
 /** Tells the loading screen how the downloads are going, and pre-compiles every shader once the first frame is up,
  *  so nothing stutters after the loading screen lifts. */
-function BootReport({ onBoot }: { onBoot: (e: BootEvent) => void }) {
+function BootReport({ onBoot, composer }: { onBoot: (e: BootEvent) => void; composer: boolean }) {
   const loaded = useProgress((s) => s.loaded);
   const total = useProgress((s) => s.total);
   const { gl, scene, camera } = useThree();
@@ -102,15 +107,27 @@ function BootReport({ onBoot }: { onBoot: (e: BootEvent) => void }) {
   useEffect(() => {
     let alive = true;
     const id = requestAnimationFrame(() => {
-      gl.compileAsync(scene, camera)
+      // with post-processing the scene is drawn into an offscreen target, and three builds different programs for
+      // that (no tone mapping, linear output): compile those, or anything first seen later (zooming in, turning
+      // around) still compiles mid-interaction. compileAsync creates the programs synchronously, so the target
+      // only has to be bound for the call itself.
+      const rt = composer ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }) : null;
+      const prev = gl.getRenderTarget();
+      gl.setRenderTarget(rt);
+      const done = gl.compileAsync(scene, camera);
+      gl.setRenderTarget(prev);
+      done
         .catch(() => {})
-        .then(() => alive && onBoot({ warm: true }));
+        .then(() => {
+          rt?.dispose();
+          if (alive) onBoot({ warm: true });
+        });
     });
     return () => {
       alive = false;
       cancelAnimationFrame(id);
     };
-  }, [gl, scene, camera, onBoot]);
+  }, [gl, scene, camera, onBoot, composer]);
   return null;
 }
 
