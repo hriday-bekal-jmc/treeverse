@@ -209,3 +209,15 @@ describe("village", async () => {
     for (const f of prints) expect(Math.abs(V.meshHeight(f.x, f.z) - V.groundHeight(f.x, f.z))).toBeLessThan(0.08);
   });
 });
+
+describe("ground street mask", () => {
+  it("the bounds shortcut agrees with the full street distance across the ground", async () => {
+    const { streetDist, streetDistWithin, WORLD } = await import("@/features/world/village");
+    const max = WORLD.street / 2 + 0.55;
+    for (let x = -55; x <= 55; x += 0.7)
+      for (let z = -55; z <= 55; z += 0.7) {
+        const d = streetDist(x, z).d;
+        expect(streetDistWithin(x, z, max)).toBe(d < max ? d : Infinity);
+      }
+  });
+});

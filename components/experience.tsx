@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Stage, Wordmark } from "./stage";
 import { buildAnchors, type Anchor, type Band, type Region } from "@/features/tree/geometry";
-import { skipIntro, useViewer, type LightMode, type Quality } from "@/stores/viewer";
+import { isTouch, skipIntro, useViewer, type LightMode, type Quality } from "@/stores/viewer";
 import { adminLogin, adminLogout, askName, asAdmin, enterAs, hangOrnament, leave, myOrnamentCount, refresh, useGame } from "@/stores/game";
 import {
   adminDeleteOrnament,
@@ -56,6 +56,7 @@ export default function Experience() {
         <div className="pointer-events-auto flex items-center gap-2">
           <AdminButton />
           <LangToggle />
+          <HelpButton />
           <SettingsButton />
         </div>
       </header>
@@ -515,39 +516,72 @@ function SkipIntro() {
   );
 }
 
+/** Controls info tile for this device (fingers or mouse). Not a fixture: it comes up once per visit as the entrance
+ *  ends, or from the ? button, and goes after a few seconds or as soon as you touch the scene. */
 function Hint() {
   const t = useT();
-  const [show, setShow] = useState(false);
+  const show = useViewer((s) => s.help);
   const playing = useViewer((s) => s.introAt !== null);
+  const touch = useMemo(() => isTouch(), []);
+  const shown = useRef(false);
   useEffect(() => {
-    if (playing || localStorage.getItem("tv:hinted")) return;
-    const on = setTimeout(() => setShow(true), 1800);
-    const off = setTimeout(() => setShow(false), 9000);
-    const dismiss = () => setShow(false);
-    window.addEventListener("pointerdown", dismiss, { once: true });
-    localStorage.setItem("tv:hinted", "1");
-    return () => {
-      clearTimeout(on);
-      clearTimeout(off);
-      window.removeEventListener("pointerdown", dismiss);
-    };
+    if (playing || shown.current) return;
+    const id = setTimeout(() => {
+      shown.current = true;
+      useViewer.getState().set({ help: true });
+    }, 1200);
+    return () => clearTimeout(id);
   }, [playing]);
+  useEffect(() => {
+    if (!show) return;
+    const hide = () => useViewer.getState().set({ help: false });
+    const id = setTimeout(hide, 8000);
+    window.addEventListener("pointerdown", hide);
+    return () => {
+      clearTimeout(id);
+      window.removeEventListener("pointerdown", hide);
+    };
+  }, [show]);
   return (
     <AnimatePresence>
       {show && (
-        <motion.p
+        <motion.div
           role="status"
+          aria-label={t.controls}
           initial={{ opacity: 0, y: 12, filter: "blur(6px)" }}
           animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
           exit={{ opacity: 0, y: -8, filter: "blur(6px)" }}
-          transition={{ duration: 0.9, ease: EASE }}
-          className="glass fixed left-1/2 top-24 z-20 -translate-x-1/2 whitespace-nowrap rounded-full px-5 py-2.5 text-sm text-snow"
+          transition={{ duration: 0.6, ease: EASE }}
+          className="glass pointer-events-none fixed left-1/2 top-24 z-20 w-[min(90vw,22rem)] -translate-x-1/2 rounded-3xl px-5 py-4 text-sm text-snow"
         >
-          {t.hint}
-          <span className="mt-1 block text-center text-snow-dim">{t.hintSantas}</span>
-        </motion.p>
+          <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-snow-dim">{t.controls}</p>
+          <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
+            {(touch ? t.controlsTouch : t.controlsMouse).map(([how, what]) => (
+              <Fragment key={how}>
+                <dt className="font-medium">{how}</dt>
+                <dd className="text-snow-dim">{what}</dd>
+              </Fragment>
+            ))}
+          </dl>
+          <p className="mt-3 border-t border-snow/10 pt-2.5 text-snow-dim">{t.hintSantas}</p>
+        </motion.div>
       )}
     </AnimatePresence>
+  );
+}
+
+function HelpButton() {
+  const t = useT();
+  return (
+    <button
+      type="button"
+      aria-label={t.showControls}
+      title={t.showControls}
+      onClick={() => useViewer.getState().set({ help: true })}
+      className="glass grid size-11 place-items-center rounded-full font-display text-lg text-snow"
+    >
+      ?
+    </button>
   );
 }
 

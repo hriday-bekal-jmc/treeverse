@@ -103,11 +103,30 @@ export function streetDist(x: number, z: number) {
   return { d, idx };
 }
 
+/** Street bounds, for skipping streets that are nowhere near a point. */
+const BOXES = STREETS.map((st) => {
+  const xs = st.pts.map((p) => p[0]);
+  const zs = st.pts.map((p) => p[1]);
+  return [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)];
+});
+
+/** streetDist(x, z).d when it is under `max`, else Infinity. The ground mesh asks this ~100k times at load, and
+ *  most of the ground is far from every street: the bounds test skips those without walking each street. */
+export function streetDistWithin(x: number, z: number, max: number) {
+  let d = Infinity;
+  STREETS.forEach((st, k) => {
+    const [x0, z0, x1, z1] = BOXES[k];
+    if (x < x0 - max || x > x1 + max || z < z0 - max || z > z1 + max) return;
+    d = Math.min(d, streetDistTo(st, x, z));
+  });
+  return d < max ? d : Infinity;
+}
+
 /** 0..1: how much x,z is packed street/square (1) vs. loose drifted snow (0) */
 export function pathMask(x: number, z: number) {
   const r = Math.hypot(x, z);
   const half = WORLD.street / 2;
-  const street = 1 - smooth(half - 0.25, half + 0.55, streetDist(x, z).d);
+  const street = 1 - smooth(half - 0.25, half + 0.55, streetDistWithin(x, z, half + 0.55));
   const plaza = (1 - smooth(WORLD.plaza - 0.4, WORLD.plaza + 0.4, r)) * smooth(2.2, 3.4, r);
   return Math.max(street, plaza);
 }

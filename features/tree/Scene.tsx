@@ -20,9 +20,10 @@ export type SceneMode = "hero" | "explore";
 export type Boot = { created: boolean; files: [number, number]; frame: boolean; warm: boolean; town: boolean };
 export type BootEvent = Partial<Boot>;
 
-type Props = { mode: SceneMode; active: boolean; onBoot: (e: BootEvent) => void; onLost: () => void };
+/** revealed: the loading screen has lifted (until then the scene is drawn but nobody sees it) */
+type Props = { mode: SceneMode; active: boolean; revealed: boolean; onBoot: (e: BootEvent) => void; onLost: () => void };
 
-export default function Scene({ mode, active, onBoot, onLost }: Props) {
+export default function Scene({ mode, active, revealed, onBoot, onLost }: Props) {
   const motion = !useReducedMotion();
   const tier = useViewer(effectiveTier);
   const set = useViewer((s) => s.set);
@@ -36,7 +37,7 @@ export default function Scene({ mode, active, onBoot, onLost }: Props) {
   }, [set]);
 
   const mobile = isTouch();
-  const maxDpr = tier === "low" ? 1.25 : mobile ? 1.35 : 2;
+  const maxDpr = tier === "low" ? 1.1 : mobile ? 1.25 : 2; // phones are fill-rate bound: every pixel costs while you drag
   // when frames drop mid-session, render fewer pixels. Switching to the low tier then would rebuild the scene and
   // recompile ~25 shaders: a 2 s freeze on a phone, which is worse than the slowness it was meant to fix
   const [dprCap, setDprCap] = useState(2);
@@ -82,13 +83,13 @@ export default function Scene({ mode, active, onBoot, onLost }: Props) {
       {mode === "explore" && <HiddenSantas motion={motion} />}
       <Atmosphere motion={motion} mode={mode} />
       {/* the town streams in (Kenney models) without ever holding up the tree */}
-      <World mode={mode} motion={motion} low={tier === "low"} town={!software} onReady={townReady} />
+      <World mode={mode} motion={motion} low={tier === "low"} town={!software} revealed={revealed} onReady={townReady} />
 
       {mode === "hero" ? <HeroRig motion={motion} /> : <ExploreRig motion={motion} />}
 
       {tier === "high" && (
         <EffectComposer multisampling={mobile ? 0 : 4}>
-          <Bloom mipmapBlur luminanceThreshold={1} luminanceSmoothing={0.3} intensity={0.9} radius={0.7} />
+          <Bloom mipmapBlur levels={mobile ? 6 : 8} luminanceThreshold={1} luminanceSmoothing={0.3} intensity={0.9} radius={0.7} />
           <Vignette offset={0.22} darkness={0.75} />
           <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
         </EffectComposer>

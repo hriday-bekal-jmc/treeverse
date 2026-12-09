@@ -110,7 +110,7 @@ export function Stage({ mode, fallback }: { mode: SceneMode; fallback?: ReactNod
         <Poster />
         {gl === "ok" && !lost && (
           <div className={`absolute inset-0 transition-opacity duration-[1600ms] ease-out ${ready ? "opacity-100" : "opacity-0"}`}>
-            <Scene mode={mode} active={active} onBoot={onBoot} onLost={() => setLost(true)} />
+            <Scene mode={mode} active={active} revealed={ready} onBoot={onBoot} onLost={() => setLost(true)} />
           </div>
         )}
         {(gl === "none" || lost) && fallback}

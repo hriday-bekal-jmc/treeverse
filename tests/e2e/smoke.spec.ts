@@ -86,6 +86,19 @@ test("unknown event renders not-found (streamed, so HTTP status stays 200)", asy
   );
 });
 
+test("controls tile: this device's gestures, goes on touch, ? brings it back", async ({ page, isMobile }) => {
+  await open(page, "/e/demo");
+  await page.getByRole("button", { name: "Just look around" }).click();
+  await page.getByRole("button", { name: "Skip intro" }).click().catch(() => {});
+  const tile = page.getByRole("status", { name: "Controls" });
+  await expect(tile).toBeVisible({ timeout: 15_000 }); // comes up by itself once the entrance is over
+  await expect(tile).toContainText(isMobile ? "Pinch with two fingers" : "Scroll");
+  await page.mouse.click(30, 500); // touching the scene puts it away
+  await expect(tile).toBeHidden();
+  await page.getByRole("button", { name: "Show controls" }).click();
+  await expect(tile).toBeVisible();
+});
+
 test("snow globe toggle reveals shake", async ({ page }) => {
   await open(page, "/e/demo");
   await page.getByRole("button", { name: "Just look around" }).click();

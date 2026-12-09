@@ -51,8 +51,10 @@ export const KIT_PIECES = [
 ] as const;
 export type KitName = (typeof KIT_PIECES)[number] | "cabin-wall-roof-mirror";
 
-const url = (n: string) => `/models/kenney/${n}.glb`;
-KIT_PIECES.forEach((n) => useGLTF.preload(url(n)));
+// one list, preloaded and loaded under the same cache key ([loader, ...urls]): preloading each URL on its own
+// made useGLTF(list) miss the cache and download every model a second time
+const URLS = KIT_PIECES.map((n) => `/models/kenney/${n}.glb`);
+useGLTF.preload(URLS);
 
 /** One clean geometry per model (child nodes such as doors and lids baked in; only position/normal/uv kept). */
 function flatten(scene: THREE.Object3D) {
@@ -114,7 +116,7 @@ function kitFor(gltfs: { scene: THREE.Object3D }[]): Kit {
 }
 
 export function useKit(): Kit {
-  const gltfs = useGLTF(KIT_PIECES.map(url));
+  const gltfs = useGLTF(URLS);
   return useMemo(() => kitFor(gltfs), [gltfs]);
 }
 

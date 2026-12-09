@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { foundSanta, useGame } from "@/stores/game";
+import { isTouch } from "@/stores/viewer";
 import { santaSpots, type SantaSpot } from "./santa";
 
 const RED = "#b3202c";
@@ -50,6 +51,7 @@ function Santa({ spot, motion }: { spot: SantaSpot; motion: boolean }) {
   // only drawn when you're near enough to spot him (each Santa is ~20 draw calls; ten of them add up on phones)
   const near = spot.id <= 5 ? 4.5 : 28; // 1–5 hide inside the foliage: invisible from further out anyway
   const at = useMemo(() => new THREE.Vector3(...spot.position), [spot]);
+  const hover = useMemo(() => !isTouch(), []);
   useFrame((state) => {
     if (root.current) root.current.visible = state.camera.position.distanceTo(at) < near;
     if (!root.current?.visible) return;
@@ -190,11 +192,12 @@ function Santa({ spot, motion }: { spot: SantaSpot; motion: boolean }) {
           e.stopPropagation();
           if (!found) foundSanta(spot.id).catch((err) => console.warn(err));
         }}
-        onPointerOver={(e) => {
+        // cursor feedback is mouse-only: hover handlers make R3F raycast on every finger move
+        onPointerOver={hover ? (e) => {
           e.stopPropagation();
           document.body.style.cursor = "pointer";
-        }}
-        onPointerOut={() => (document.body.style.cursor = "")}
+        } : undefined}
+        onPointerOut={hover ? () => (document.body.style.cursor = "") : undefined}
       >
         <sphereGeometry args={[0.85, 12, 10]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />

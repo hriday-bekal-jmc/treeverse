@@ -44,7 +44,7 @@ const BULBS = ["#ffd59a", "#ff6b6b", "#8fd3ff", "#9df0b0", "#e8c27a"];
 type U = { value: number };
 type Shared = { uTime: U; uScale: U; uLit: U; uVillage: U };
 
-export function World({ mode, motion, low, town, onReady }: { mode: "hero" | "explore"; motion: boolean; low: boolean; town: boolean; onReady: () => void }) {
+export function World({ mode, motion, low, town, revealed, onReady }: { mode: "hero" | "explore"; motion: boolean; low: boolean; town: boolean; revealed: boolean; onReady: () => void }) {
   const village = useMemo(() => (VILLAGE ??= buildVillage()), []);
   const act = useMemo(() => activity(adventDay(new Date(), demoEvent.timezone)), []);
   const shared = useMemo<Shared>(
@@ -81,7 +81,7 @@ export function World({ mode, motion, low, town, onReady }: { mode: "hero" | "ex
       {/* the Kenney town loads behind the loading screen (Stage); it reports ready once its shaders are compiled */}
       {town && <Optional onFail={onReady}>
           <Suspense fallback={null}>
-            <FadeIn shared={shared} target={0.25 + 0.75 * act} motion={motion} onReady={onReady}>
+            <FadeIn shared={shared} target={0.25 + 0.75 * act} motion={motion} revealed={revealed} onReady={onReady}>
               <Town village={village} shared={shared} low={low} />
               <Pines village={village} low={low} />
               <Villagers village={village} count={villagerCount(act, low)} motion={motion} />
@@ -119,10 +119,17 @@ class Optional extends Component<{ children: ReactNode; onFail: () => void }, { 
  * compiles slowly; doing it on first draw froze the page ~1.5 s), hidden on a layer the camera doesn't render.
  * Then lit materials fade 0→1 and the window/lamp glow ramps up with them; onReady fires once that's done.
  */
-function FadeIn({ shared, target, motion, onReady, children }: { shared: Shared; target: number; motion: boolean; onReady: () => void; children: ReactNode }) {
+function FadeIn({ shared, target, motion, revealed, onReady, children }: { shared: Shared; target: number; motion: boolean; revealed: boolean; onReady: () => void; children: ReactNode }) {
   const group = useRef<THREE.Group>(null);
+  // still behind the loading screen: nobody would see a fade, so skip it (and its transparent shaders) and just
+  // appear; phones then leave the loading screen seconds sooner
+  const fade = useRef(motion);
+  useEffect(() => {
+    fade.current = motion && revealed;
+  }, [motion, revealed]);
   const { gl, camera, scene } = useThree();
   const t0 = useRef(-1);
+  const instant = useRef(false);
   const ready = useRef(false);
   const done = useRef(false);
   useLayoutEffect(() => {
@@ -146,9 +153,12 @@ function FadeIn({ shared, target, motion, onReady, children }: { shared: Shared;
     (async () => {
       variant(false);
       await gl.compileAsync(g, camera, scene).catch(() => {});
-      variant(true);
-      await gl.compileAsync(g, camera, scene).catch(() => {});
+      if (fade.current) {
+        variant(true);
+        await gl.compileAsync(g, camera, scene).catch(() => {});
+      }
       if (!alive) return;
+      instant.current = !fade.current;
       g.traverse((o) => o.layers.set(0));
       ready.current = true;
     })();
@@ -159,7 +169,7 @@ function FadeIn({ shared, target, motion, onReady, children }: { shared: Shared;
   useFrame(({ clock }) => {
     if (!ready.current || done.current || !group.current) return;
     if (t0.current < 0) t0.current = clock.elapsedTime;
-    const k = motion ? THREE.MathUtils.smoothstep(clock.elapsedTime - t0.current, 0, 1.4) : 1;
+    const k = instant.current ? 1 : THREE.MathUtils.smoothstep(clock.elapsedTime - t0.current, 0, 1.4);
     shared.uVillage.value = target * k;
     group.current.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.Material | undefined;

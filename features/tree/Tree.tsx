@@ -662,6 +662,7 @@ function Picking({ groupRef }: { groupRef: React.RefObject<THREE.Group | null> }
   }, []);
 
   // a Santa hiding in the foliage sits inside this shell, so the shell is always hit first: let his tap through
+  const hover = useMemo(() => !isTouch(), []);
   const onSanta = (e: ThreeEvent<PointerEvent | MouseEvent>) =>
     e.intersections.some((i) => i.object.userData.santa && i.object.parent?.visible);
 
@@ -682,7 +683,8 @@ function Picking({ groupRef }: { groupRef: React.RefObject<THREE.Group | null> }
     <>
       <mesh
         position={[0, TREE.foliageBase + h / 2, 0]}
-        onPointerMove={(e) => {
+        // hover preview is mouse-only: under a finger it would raycast the tree on every move of a drag or pinch
+        onPointerMove={hover ? (e) => {
           if (onSanta(e)) {
             if (ghost.current) ghost.current.visible = false;
             return;
@@ -694,11 +696,11 @@ function Picking({ groupRef }: { groupRef: React.RefObject<THREE.Group | null> }
             ghost.current.position.set(...hit.position);
           }
           document.body.style.cursor = "pointer";
-        }}
-        onPointerOut={() => {
+        } : undefined}
+        onPointerOut={hover ? () => {
           if (ghost.current) ghost.current.visible = false;
           document.body.style.cursor = "";
-        }}
+        } : undefined}
         onClick={(e) => {
           if (e.delta > 6 || onSanta(e)) return; // drag, not tap; or a Santa's
           e.stopPropagation();

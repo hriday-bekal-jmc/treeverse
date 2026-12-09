@@ -14,6 +14,8 @@ type Viewer = {
   // ephemeral
   tier: "high" | "low";
   showAnchors: boolean;
+  /** the controls info tile is up */
+  help: boolean;
   selected: string | null;
   cam: CamRequest | null;
   /** intro start (performance.now()); Infinity = waiting for the first frame; null = not playing */
@@ -35,6 +37,7 @@ export const useViewer = create<Viewer>()(
       globe: false,
       tier: "high",
       showAnchors: false,
+      help: false,
       selected: null,
       cam: null,
       introAt: null,
