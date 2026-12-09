@@ -19,7 +19,7 @@ import {
 import { armPoint, buildFlake, seedFromText } from "./snowflake";
 import * as S from "./shaders";
 import { INTRO_DONE, introSeconds, introState } from "./intro";
-import { UserOrnaments } from "./Ornaments";
+import { OrnamentTags, UserOrnaments } from "./Ornaments";
 import { WORLD } from "@/features/world/village";
 import { effectiveTier, isTouch, useViewer, type LightMode } from "@/stores/viewer";
 import { adventDay, demoEvent, snowCoverage } from "@/lib/event";
@@ -191,6 +191,7 @@ export function Tree({ mode, motion }: { mode: "hero" | "explore"; motion: boole
       <Snowman motion={motion} interactive={mode === "explore"} />
       <TeamCard />
       <UserOrnaments />
+      {mode === "explore" && <OrnamentTags />}
       {mode === "explore" && <Picking groupRef={group} />}
     </group>
   );

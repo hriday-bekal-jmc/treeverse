@@ -2,10 +2,14 @@
 
 // Ornaments people have hung (from the server), one per branch socket. Tapping the tree near one selects
 // its branch, and the card shows who hung it and their message.
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useFrame } from "@react-three/fiber";
+import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { useGame } from "@/stores/game";
+import { useViewer } from "@/stores/viewer";
+import { santaSpots } from "./santa";
 import type { OrnamentKind } from "@/lib/game";
 import { buildAnchors } from "./geometry";
 
@@ -102,4 +106,80 @@ export function UserOrnaments() {
       raycast={() => null}
     />
   ));
+}
+
+const TAG_NEAR = 2.2; // m: name tags only once you've come up to that part of the tree
+const TAG_MAX = 6;
+const TAG_CLEAR = 70; // px kept between a tag and a Santa you can see
+
+/** just under the ornament, clear of the needles */
+const tagAt = (a: { position: [number, number, number]; normal: [number, number, number]; size: keyof typeof SIZE }): [number, number, number] => [
+  a.position[0] + a.normal[0] * 0.03,
+  a.position[1] - SIZE[a.size] * 2.6,
+  a.position[2] + a.normal[2] * 0.03,
+];
+
+/**
+ * Who hung what: a small name under each ornament, only when you're close and it faces you (not through the
+ * tree), a handful at a time. Tags never take a tap, and one that would sit on a Santa you can see stays hidden.
+ * The selected ornament's card already says who, so its tag steps aside.
+ */
+export function OrnamentTags() {
+  const ornaments = useGame((s) => s.ornaments);
+  const found = useGame((s) => s.found);
+  const group = useRef<THREE.Group>(null);
+  const [shown, setShown] = useState<string[]>([]);
+  const last = useRef("");
+  const tick = useRef(1);
+  // drawn from the same distances HiddenSantas uses (tree Santas only up close)
+  const santas = useMemo(
+    () => santaSpots().filter((s) => !found.includes(s.id)).map((s) => ({ at: new THREE.Vector3(...s.position), near: s.id <= 5 ? 4.5 : 28 })),
+    [found],
+  );
+  const p = useMemo(() => new THREE.Vector3(), []);
+  const q = useMemo(() => new THREE.Vector3(), []);
+  const to = useMemo(() => new THREE.Vector3(), []);
+
+  useFrame(({ camera, size }, dt) => {
+    if ((tick.current += dt) < 0.25 || !group.current) return; // a few checks a second is plenty
+    tick.current = 0;
+    const v = useViewer.getState();
+    const seen = santas.filter((s) => s.at.distanceTo(camera.position) < s.near).map((s) => s.at.clone().project(camera));
+    const near: [number, string][] = [];
+    if (v.introAt === null)
+      for (const o of Object.values(ornaments)) {
+        const a = anchorByKey.get(o.anchor_key);
+        if (!a || o.anchor_key === v.selected) continue;
+        group.current.localToWorld(p.set(...tagAt(a)));
+        const d = p.distanceTo(camera.position);
+        if (d > TAG_NEAR) continue;
+        to.subVectors(camera.position, p).setY(0).normalize();
+        if (to.x * a.normal[0] + to.z * a.normal[2] < 0.2) continue; // round the far side of the tree
+        q.copy(p).project(camera);
+        if (seen.some((s) => Math.hypot(((s.x - q.x) * size.width) / 2, ((s.y - q.y) * size.height) / 2) < TAG_CLEAR)) continue;
+        near.push([d, o.anchor_key]);
+      }
+    const next = near.sort((x, y) => x[0] - y[0]).slice(0, TAG_MAX).map((x) => x[1]);
+    if (next.join() !== last.current) {
+      last.current = next.join();
+      setShown(next);
+    }
+  });
+
+  return (
+    <group ref={group}>
+      {shown.map((k) => {
+        const o = ornaments[k];
+        const a = anchorByKey.get(k);
+        if (!o || !a) return null;
+        return (
+          <Html key={k} center pointerEvents="none" zIndexRange={[5, 0]} position={tagAt(a)}>
+            <span className="tag-in block max-w-28 select-none truncate whitespace-nowrap rounded-full bg-night/65 px-2 py-0.5 text-[10px] leading-4 text-snow/90 backdrop-blur-sm">
+              {o.name}
+            </span>
+          </Html>
+        );
+      })}
+    </group>
+  );
 }

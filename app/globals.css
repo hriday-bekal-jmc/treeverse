@@ -133,3 +133,19 @@ dialog.pop[open] {
 
 html.lenis, html.lenis body { height: auto; }
 .lenis:not(.lenis-autoToggle).lenis-stopped { overflow: clip; }
+
+/* ornament name tags on the tree: ease in rather than pop */
+.tag-in {
+  animation: tag-in 0.4s ease-out both;
+}
+@keyframes tag-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tag-in {
+    animation: none;
+  }
+}

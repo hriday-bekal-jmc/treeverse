@@ -399,13 +399,20 @@ function BranchList({ ref }: { ref: React.RefObject<HTMLDialogElement | null> })
                         type="button"
                         onClick={() => pick(a)}
                         aria-label={o ? t.ornamentBy(a.key, o.name) : a.key}
-                        className={`h-11 w-full rounded-full border font-mono text-xs transition-colors ${
+                        className={`flex h-11 w-full flex-col items-center justify-center rounded-full border px-2 font-mono text-xs leading-tight transition-colors ${
                           o
                             ? `border-pine/70 bg-pine/25 text-snow hover:bg-pine/40 ${o.player_id === me ? "ring-1 ring-gold/70" : ""}`
                             : "border-snow/10 text-snow-dim hover:border-gold/50 hover:text-snow"
                         }`}
                       >
-                        {a.key}
+                        {o ? (
+                          <>
+                            <span className="w-full truncate font-sans text-[11px] font-medium">{o.name}</span>
+                            <span className="text-[9px] text-snow-dim">{a.key}</span>
+                          </>
+                        ) : (
+                          a.key
+                        )}
                       </button>
                     </li>
                   );
