@@ -23,15 +23,16 @@ import {
 } from "@/lib/game";
 import { Frost } from "./frost";
 import { adventDay, demoEvent } from "@/lib/event";
+import { errorCode, errorText, useLang, useT } from "@/lib/i18n";
+import { LangToggle } from "./lang-toggle";
 
 // Same deterministic manifest the scene uses; keeps three.js out of this bundle.
 const ANCHORS = buildAnchors();
 const BY_KEY = new Map(ANCHORS.map((a) => [a.key, a]));
 const EASE = [0.16, 1, 0.3, 1] as const;
-const label = { front: "Front", right: "Right", back: "Back", left: "Left", low: "Lower", mid: "Middle", high: "Upper" };
-const sizeLabel = { sm: "Small", md: "Medium", lg: "Large" };
 
 export default function Experience() {
+  const t = useT();
   const listRef = useRef<HTMLDialogElement>(null);
   const openList = () => listRef.current?.showModal();
   useLiveGame();
@@ -43,17 +44,18 @@ export default function Experience() {
 
       <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-start justify-between gap-3 bg-gradient-to-b from-night/70 to-transparent px-4 pb-10 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6">
         <div className="pointer-events-auto flex items-center gap-3">
-          <Link href="/" aria-label="Back to TreeVerse home" className="grid h-11 place-items-center rounded-full px-1">
+          <Link href="/" aria-label={t.backHome} className="grid h-11 place-items-center rounded-full px-1">
             <Wordmark />
           </Link>
           {demoEvent.isDemo && (
             <span className="rounded-full border border-gold/30 bg-gold/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.18em] text-gold">
-              Placeholder tree
+              {t.placeholder}
             </span>
           )}
         </div>
         <div className="pointer-events-auto flex items-center gap-2">
           <AdminButton />
+          <LangToggle />
           <SettingsButton />
         </div>
       </header>
@@ -101,27 +103,28 @@ function Dock({ onOpenList }: { onOpenList: () => void }) {
   const playing = useViewer((s) => s.introAt !== null);
   const { set, request } = useViewer.getState();
   useShake(globe);
+  const t = useT();
   return (
     <motion.nav
-      aria-label="Tree controls"
+      aria-label={t.treeControls}
       inert={playing}
       initial={{ y: 80, opacity: 0 }}
       animate={playing ? { y: 80, opacity: 0 } : { y: 0, opacity: 1 }}
       transition={{ duration: 1.1, ease: EASE, delay: playing ? 0 : 0.3 }}
       className="glass fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-full p-1.5"
     >
-      <IconButton label="Reset view" onClick={() => request({ kind: "reset" })}>
+      <IconButton label={t.resetView} onClick={() => request({ kind: "reset" })}>
         <Svg d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5" />
       </IconButton>
-      <IconButton label="Show branch sockets" pressed={showAnchors} onClick={() => set({ showAnchors: !showAnchors })}>
+      <IconButton label={t.showSockets} pressed={showAnchors} onClick={() => set({ showAnchors: !showAnchors })}>
         <Svg d="M12 3v3m0 12v3M3 12h3m12 0h3M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" />
       </IconButton>
       {globe && (
-        <IconButton label="Shake the snow globe" onClick={shake}>
+        <IconButton label={t.shakeGlobe} onClick={shake}>
           <Svg d="M12 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM6 21h12M9 8h.01M14 7h.01M12 11h.01M8 13h.01M16 12h.01" />
         </IconButton>
       )}
-      <IconButton label="Play the finale" onClick={() => set({ finaleAt: performance.now() })}>
+      <IconButton label={t.finale} onClick={() => set({ finaleAt: performance.now() })}>
         <Svg d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M9 4l3 3 3-3M9 20l3-3 3 3" />
       </IconButton>
       <span className="mx-1 h-6 w-px bg-snow/15" aria-hidden />
@@ -130,7 +133,7 @@ function Dock({ onOpenList }: { onOpenList: () => void }) {
         onClick={onOpenList}
         className="h-12 whitespace-nowrap rounded-full px-5 text-sm font-medium text-snow transition-colors hover:bg-snow/10"
       >
-        Branch list
+        {t.branchList}
       </button>
     </motion.nav>
   );
@@ -138,12 +141,13 @@ function Dock({ onOpenList }: { onOpenList: () => void }) {
 
 function SettingsButton() {
   const s = useViewer();
+  const t = useT();
   return (
     <div className="pointer-events-auto">
       <button
         type="button"
         popoverTarget="settings"
-        aria-label="Display settings"
+        aria-label={t.displaySettings}
         className="glass grid size-11 place-items-center rounded-full text-snow"
       >
         <Svg d="M4 7h10m4 0h2M4 17h4m4 0h8M14 5v4M8 15v4" />
@@ -154,15 +158,15 @@ function SettingsButton() {
         className="pop glass glass-solid fixed right-4 top-[calc(max(1rem,env(safe-area-inset-top))+3.5rem)] m-0 w-[min(92vw,20rem)] rounded-3xl p-5 text-snow sm:right-6"
       >
         <Me />
-        <h2 className="mt-5 font-display text-2xl">Display</h2>
-        <p className="mt-1 text-xs text-snow-dim">Saved on this device only.</p>
+        <h2 className="mt-5 font-display text-2xl">{t.display}</h2>
+        <p className="mt-1 text-xs text-snow-dim">{t.savedHere}</p>
 
-        <Row label="Snowfall">
-          <Switch label="Snowfall" on={s.snow} onChange={(v) => s.set({ snow: v })} />
+        <Row label={t.snowfall}>
+          <Switch label={t.snowfall} on={s.snow} onChange={(v) => s.set({ snow: v })} />
         </Row>
-        <Row label="Snow globe">
+        <Row label={t.snowGlobe}>
           <Switch
-            label="Snow globe"
+            label={t.snowGlobe}
             on={s.globe}
             onChange={(v) => {
               s.set({ globe: v });
@@ -171,22 +175,24 @@ function SettingsButton() {
           />
         </Row>
         <Segmented<LightMode>
-          legend="Lights"
+          name="lights"
+          legend={t.lights}
           value={s.lights}
           options={[
-            ["frost", "Frost"],
-            ["gold", "Gold"],
-            ["aurora", "Aurora"],
+            ["frost", t.frost],
+            ["gold", t.gold],
+            ["aurora", t.aurora],
           ]}
           onChange={(v) => s.set({ lights: v })}
         />
         <Segmented<Quality>
-          legend="Quality"
+          name="quality"
+          legend={t.quality}
           value={s.quality}
           options={[
-            ["auto", "Auto"],
-            ["high", "High"],
-            ["low", "Battery"],
+            ["auto", t.auto],
+            ["high", t.high],
+            ["low", t.battery],
           ]}
           onChange={(v) => s.set({ quality: v })}
         />
@@ -252,16 +258,16 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Segmented<T extends string>({ legend, value, options, onChange }: { legend: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+function Segmented<T extends string>({ name, legend, value, options, onChange }: { name: string; legend: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
   return (
     <fieldset className="mt-5">
       <legend className="mb-2 text-sm">{legend}</legend>
       <div className="relative grid grid-cols-3 rounded-full bg-snow/[0.07] p-1">
         {options.map(([v, l]) => (
           <label key={v} className="relative grid h-10 cursor-pointer place-items-center text-sm">
-            <input type="radio" name={legend} value={v} checked={value === v} onChange={() => onChange(v)} className="peer sr-only" />
+            <input type="radio" name={name} value={v} checked={value === v} onChange={() => onChange(v)} className="peer sr-only" />
             {value === v && (
-              <motion.span layoutId={`seg-${legend}`} className="absolute inset-0 rounded-full bg-snow" transition={{ type: "spring", stiffness: 400, damping: 32 }} />
+              <motion.span layoutId={`seg-${name}`} className="absolute inset-0 rounded-full bg-snow" transition={{ type: "spring", stiffness: 400, damping: 32 }} />
             )}
             <span className={`relative transition-colors peer-focus-visible:underline ${value === v ? "text-night" : "text-snow-dim"}`}>{l}</span>
           </label>
@@ -272,19 +278,20 @@ function Segmented<T extends string>({ legend, value, options, onChange }: { leg
 }
 
 function SelectedCard() {
+  const t = useT();
   const key = useViewer((s) => s.selected);
   const a = key ? BY_KEY.get(key) : undefined;
   const { set, request } = useViewer.getState();
   return (
     <>
       <p className="sr-only" aria-live="polite">
-        {a ? `Selected branch ${a.key}, ${label[a.region]} ${label[a.band]}` : ""}
+        {a ? t.selected(a.key, t.side[a.region], t.band[a.band]) : ""}
       </p>
       <AnimatePresence>
         {a && (
           <motion.section
             key="card"
-            aria-label={`Branch ${a.key}`}
+            aria-label={t.branchAria(a.key)}
             initial={{ opacity: 0, y: 40, scale: 0.96, filter: "blur(8px)" }}
             animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
             exit={{ opacity: 0, y: 30, scale: 0.97, filter: "blur(6px)" }}
@@ -293,17 +300,17 @@ function SelectedCard() {
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-gold">Branch</p>
+                <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-gold">{t.branch}</p>
                 <h2 className="mt-1 font-display text-3xl">{a.key}</h2>
               </div>
-              <IconButton label="Close" onClick={() => set({ selected: null })}>
+              <IconButton label={t.close} onClick={() => set({ selected: null })}>
                 <Svg d="M6 6l12 12M18 6L6 18" />
               </IconButton>
             </div>
             <ul className="mt-3 flex flex-wrap gap-2 text-xs text-snow-dim">
-              {[label[a.region], label[a.band], `${sizeLabel[a.size]} ornament`].map((t) => (
-                <li key={t} className="rounded-full border border-snow/15 px-2.5 py-1">
-                  {t}
+              {[t.side[a.region], t.band[a.band], t.sizedOrnament(t.size[a.size])].map((x) => (
+                <li key={x} className="rounded-full border border-snow/15 px-2.5 py-1">
+                  {x}
                 </li>
               ))}
             </ul>
@@ -313,7 +320,7 @@ function SelectedCard() {
               onClick={() => request({ kind: "focus", anchorKey: a.key })}
               className="mt-3 h-11 w-full rounded-full border border-snow/20 text-sm font-medium text-snow transition-transform hover:bg-snow/10 active:scale-[0.98]"
             >
-              Fly to branch
+              {t.flyTo}
             </button>
           </motion.section>
         )}
@@ -327,6 +334,7 @@ const REGIONS: Region[] = ["front", "right", "back", "left"];
 
 /** Accessible 2D equivalent of tree picking (spec §6.3 keyboard alternative, §4.3 fallback). */
 function BranchList({ ref }: { ref: React.RefObject<HTMLDialogElement | null> }) {
+  const t = useT();
   const [region, setRegion] = useState<Region>("front");
   const ornaments = useGame((s) => s.ornaments);
   const me = useGame((s) => s.player?.id);
@@ -347,19 +355,21 @@ function BranchList({ ref }: { ref: React.RefObject<HTMLDialogElement | null> })
         <div className="flex items-start justify-between">
           <div>
             <h2 id="branch-title" className="font-display text-3xl">
-              Branches
+              {t.branches}
             </h2>
             <p className="mt-1 text-sm text-snow-dim">
-              Every branch, by side and height. <span className="text-pine">Green</span> ones already have an ornament: tap to read it.
+              {t.branchesIntro[0]}
+              <span className="text-pine">{t.branchesIntro[1]}</span>
+              {t.branchesIntro[2]}
             </p>
           </div>
           <form method="dialog">
-            <IconButton label="Close branch list">
+            <IconButton label={t.closeBranchList}>
               <Svg d="M6 6l12 12M18 6L6 18" />
             </IconButton>
           </form>
         </div>
-        <div role="tablist" aria-label="Side of tree" className="mt-5 grid grid-cols-4 gap-1 rounded-full bg-snow/[0.07] p-1">
+        <div role="tablist" aria-label={t.sideOfTree} className="mt-5 grid grid-cols-4 gap-1 rounded-full bg-snow/[0.07] p-1">
           {REGIONS.map((r) => (
             <button
               key={r}
@@ -368,7 +378,7 @@ function BranchList({ ref }: { ref: React.RefObject<HTMLDialogElement | null> })
               onClick={() => setRegion(r)}
               className={`h-10 rounded-full text-sm transition-colors ${region === r ? "bg-snow text-night" : "text-snow-dim hover:text-snow"}`}
             >
-              {label[r]}
+              {t.side[r]}
             </button>
           ))}
         </div>
@@ -377,7 +387,7 @@ function BranchList({ ref }: { ref: React.RefObject<HTMLDialogElement | null> })
           return (
             <section key={b} className="mt-6">
               <h3 className="font-mono text-[10px] uppercase tracking-[0.22em] text-snow-dim">
-                {label[b]} · {items.length}
+                {t.band[b]} · {items.length}
               </h3>
               <ul className="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-6">
                 {items.map((a) => {
@@ -387,7 +397,7 @@ function BranchList({ ref }: { ref: React.RefObject<HTMLDialogElement | null> })
                       <button
                         type="button"
                         onClick={() => pick(a)}
-                        aria-label={o ? `${a.key}, ornament by ${o.name}` : a.key}
+                        aria-label={o ? t.ornamentBy(a.key, o.name) : a.key}
                         className={`h-11 w-full rounded-full border font-mono text-xs transition-colors ${
                           o
                             ? `border-pine/70 bg-pine/25 text-snow hover:bg-pine/40 ${o.player_id === me ? "ring-1 ring-gold/70" : ""}`
@@ -422,8 +432,9 @@ function SnowDay() {
     }
   }, []);
   const playing = useViewer((s) => s.introAt !== null);
+  const t = useT();
   if (day === null) return null;
-  const text = day === 0 ? "Snow starts on 1 December" : day >= 25 ? "Christmas · fully snowed in" : `Advent snow · day ${day} of 25`;
+  const text = t.snowDay(day);
   return (
     <p className={`pointer-events-none fixed left-4 top-[calc(max(1rem,env(safe-area-inset-top))+3.25rem)] z-20 transition-opacity duration-1000 ${playing ? "opacity-0" : "opacity-100"} font-mono text-[10px] uppercase tracking-[0.18em] text-snow-dim sm:left-6`}>
       {text}
@@ -437,6 +448,7 @@ function SantaHunt() {
   const player = useGame((s) => s.player);
   const found = useGame((s) => s.found.length);
   const just = useGame((s) => s.justFound);
+  const t = useT();
   const [cheer, setCheer] = useState<number | null>(null);
   useEffect(() => {
     if (!just) return;
@@ -450,7 +462,7 @@ function SantaHunt() {
   return (
     <>
       <p className="pointer-events-none fixed right-4 top-[calc(max(1rem,env(safe-area-inset-top))+3.75rem)] z-20 font-mono text-[10px] uppercase tracking-[0.2em] text-snow-dim sm:right-6">
-        🎅 {found}/{SANTA_COUNT} Santas found
+        {t.santasFound(found, SANTA_COUNT)}
       </p>
       <AnimatePresence>
         {cheer !== null && (
@@ -463,7 +475,7 @@ function SantaHunt() {
             transition={{ duration: 0.7, ease: EASE }}
             className="glass fixed left-1/2 top-24 z-30 -translate-x-1/2 whitespace-nowrap rounded-full px-5 py-2.5 text-sm text-snow"
           >
-            {all ? "🎉 You found all ten Santas!" : <>🎅 You found a Santa! <span className="text-snow-dim">{found} of {SANTA_COUNT}</span></>}
+            {all ? t.foundAll : <>{t.foundOne} <span className="text-snow-dim">{t.ofN(found, SANTA_COUNT)}</span></>}
           </motion.p>
         )}
       </AnimatePresence>
@@ -472,6 +484,7 @@ function SantaHunt() {
 }
 
 function SkipIntro() {
+  const t = useT();
   const playing = useViewer((s) => s.introAt !== null);
   return (
     <AnimatePresence>
@@ -484,7 +497,7 @@ function SkipIntro() {
           onClick={skipIntro}
           className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-1/2 z-30 h-11 -translate-x-1/2 rounded-full px-5 font-mono text-[10px] uppercase tracking-[0.22em] text-snow-dim transition-colors hover:text-snow"
         >
-          Skip intro
+          {t.skipIntro}
         </motion.button>
       )}
     </AnimatePresence>
@@ -492,6 +505,7 @@ function SkipIntro() {
 }
 
 function Hint() {
+  const t = useT();
   const [show, setShow] = useState(false);
   const playing = useViewer((s) => s.introAt !== null);
   useEffect(() => {
@@ -518,8 +532,8 @@ function Hint() {
           transition={{ duration: 0.9, ease: EASE }}
           className="glass fixed left-1/2 top-24 z-20 -translate-x-1/2 whitespace-nowrap rounded-full px-5 py-2.5 text-sm text-snow"
         >
-          Drag to orbit · Zoom toward anything to go there · Right-drag / two fingers to move · Tap a branch
-          <span className="mt-1 block text-center text-snow-dim">Ten Santas are hiding in the tree and around the town.</span>
+          {t.hint}
+          <span className="mt-1 block text-center text-snow-dim">{t.hintSantas}</span>
         </motion.p>
       )}
     </AnimatePresence>
@@ -527,13 +541,14 @@ function Hint() {
 }
 
 function NoWebGL({ onOpenList }: { onOpenList: () => void }) {
+  const t = useT();
   return (
     <div className="absolute inset-0 z-10 grid place-items-center p-6 text-center">
       <div className="glass max-w-sm rounded-3xl p-6">
-        <h2 className="font-display text-3xl">The 2D tree</h2>
-        <p className="mt-2 text-sm text-snow-dim">3D isn’t available on this device, so here’s the same tree as a list. Everything works the same way.</p>
+        <h2 className="font-display text-3xl">{t.noWebGLTitle}</h2>
+        <p className="mt-2 text-sm text-snow-dim">{t.noWebGLBody}</p>
         <button type="button" onClick={onOpenList} className="mt-5 h-11 rounded-full bg-snow px-6 text-sm font-medium text-night">
-          Open branch list
+          {t.openBranchList}
         </button>
       </div>
     </div>
@@ -565,6 +580,8 @@ function NameGate() {
   const adminCode = useGame((s) => s.adminCode);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const t = useT();
+  const lang = useLang((s) => s.lang);
   const asAdminName = isAdminName(name);
   useEffect(() => {
     // the saved name lives in localStorage, so only decide after hydration (no flash of the gate)
@@ -594,7 +611,7 @@ function NameGate() {
       if (asAdminName) await adminLogin(passcode);
       else await enterAs(name);
     } catch (err) {
-      setError((err as Error).message);
+      setError(errorCode(err));
     } finally {
       setBusy(false);
     }
@@ -618,14 +635,14 @@ function NameGate() {
             className="glass glass-solid w-[min(92vw,24rem)] rounded-3xl p-6 text-snow"
             aria-labelledby="gate-title"
           >
-            <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-gold">{demoEvent.team.en}</p>
+            <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-gold">{lang === "ja" ? demoEvent.team.ja : demoEvent.team.en}</p>
             <h2 id="gate-title" className="mt-1 font-display text-3xl">
-              Who’s there?
+              {t.whoThere}
             </h2>
             {backendReady ? (
               <>
                 <label htmlFor="gate-name" className="mt-4 block text-sm text-snow-dim">
-                  Enter your full name. Use the same name next time and you’ll be back on your account.
+                  {t.nameLabel}
                 </label>
                 <input
                   id="gate-name"
@@ -636,13 +653,13 @@ function NameGate() {
                   autoComplete="name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Aki Tanaka"
+                  placeholder={t.namePlaceholder}
                   className="mt-3 h-12 w-full rounded-2xl border border-snow/15 bg-night/40 px-4 text-[16px] text-snow placeholder:text-snow-dim/50 focus:border-ice/60 focus:outline-none"
                 />
                 {asAdminName ? (
                   <>
                     <label htmlFor="gate-passcode" className="mt-4 block text-sm text-snow-dim">
-                      Admin passcode
+                      {t.adminPasscode}
                     </label>
                     <input
                       id="gate-passcode"
@@ -655,11 +672,11 @@ function NameGate() {
                     />
                   </>
                 ) : (
-                  <p className="mt-2 text-xs text-snow-dim/80">Someone else has your name? Add your surname or team so it’s unique.</p>
+                  <p className="mt-2 text-xs text-snow-dim/80">{t.uniqueHint}</p>
                 )}
                 {error && (
                   <p role="alert" className="mt-3 text-sm text-[#ff9c9c]">
-                    {error}
+                    {errorText(t, error)}
                   </p>
                 )}
                 <button
@@ -667,12 +684,12 @@ function NameGate() {
                   disabled={busy || name.trim().length < 2 || (asAdminName && !passcode)}
                   className="mt-5 h-12 w-full rounded-full bg-snow text-sm font-medium text-night transition-opacity disabled:opacity-50"
                 >
-                  {busy ? "Entering…" : asAdminName ? "Enter as admin" : "Enter"}
+                  {busy ? t.entering : asAdminName ? t.enterAdmin : t.enter}
                 </button>
               </>
             ) : (
               <p role="alert" className="mt-4 text-sm text-snow-dim">
-                The game server isn’t connected yet, so names, Santas and ornaments can’t be saved. You can still look around.
+                {t.gateOffline}
               </p>
             )}
             <button
@@ -680,7 +697,7 @@ function NameGate() {
               onClick={() => setLooking(true)}
               className="mt-3 h-11 w-full rounded-full text-sm text-snow-dim transition-colors hover:text-snow"
             >
-              Just look around
+              {t.lookAround}
             </button>
           </motion.form>
         </motion.div>
@@ -690,14 +707,15 @@ function NameGate() {
 }
 
 function Me() {
+  const t = useT();
   const player = useGame((s) => s.player);
   const admin = useGame((s) => s.adminCode !== null);
   if (admin)
     return (
       <div className="flex items-center justify-between gap-3 rounded-2xl bg-gold/10 px-4 py-3">
-        <p className="font-medium text-gold">Admin</p>
+        <p className="font-medium text-gold">{t.admin}</p>
         <button type="button" onClick={adminLogout} className="h-9 shrink-0 rounded-full border border-gold/40 px-3 text-xs hover:bg-gold/10">
-          Leave admin
+          {t.leaveAdmin}
         </button>
       </div>
     );
@@ -705,11 +723,11 @@ function Me() {
   return (
     <div className="flex items-center justify-between gap-3 rounded-2xl bg-snow/[0.06] px-4 py-3">
       <div className="min-w-0">
-        <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-snow-dim">Playing as</p>
+        <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-snow-dim">{t.playingAs}</p>
         <p className="truncate font-medium">{player.name}</p>
       </div>
       <button type="button" onClick={leave} className="h-9 shrink-0 rounded-full border border-snow/20 px-3 text-xs hover:bg-snow/10">
-        Not you?
+        {t.notYou}
       </button>
     </div>
   );
@@ -723,6 +741,7 @@ function BranchBody({ anchorKey }: { anchorKey: string }) {
   const o = useGame((s) => s.ornaments[anchorKey]);
   const player = useGame((s) => s.player);
   const mine = useGame(myOrnamentCount);
+  const t = useT();
   if (o)
     return (
       <>
@@ -730,29 +749,31 @@ function BranchBody({ anchorKey }: { anchorKey: string }) {
         <AdminRemoveOrnament anchorKey={anchorKey} by={o.name} />
       </>
     );
-  if (!backendReady) return <p className="mt-4 text-sm text-snow-dim">This branch is free. Hanging ornaments needs the game server.</p>;
-  if (!player) return <p className="mt-4 text-sm text-snow-dim">This branch is free. Enter your name to hang an ornament here.</p>;
-  if (mine >= ORNAMENT_LIMIT) return <p className="mt-4 text-sm text-snow-dim">This branch is free, but you’ve hung all {ORNAMENT_LIMIT} of your ornaments.</p>;
+  if (!backendReady) return <p className="mt-4 text-sm text-snow-dim">{t.freeNoServer}</p>;
+  if (!player) return <p className="mt-4 text-sm text-snow-dim">{t.freeNoPlayer}</p>;
+  if (mine >= ORNAMENT_LIMIT) return <p className="mt-4 text-sm text-snow-dim">{t.freeLimit(ORNAMENT_LIMIT)}</p>;
   return <HangForm key={anchorKey} anchorKey={anchorKey} left={ORNAMENT_LIMIT - mine} />;
 }
 
 function OrnamentNote({ o, mine }: { o: Ornament; mine: boolean }) {
+  const t = useT();
   return (
     <figure className="mt-4 rounded-2xl border border-pine/40 bg-pine/15 p-4">
       <span className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-snow-dim">
         <span className="size-3 rounded-full" style={{ background: o.color }} aria-hidden />
-        {KIND_LABEL[o.kind]} · taken
+        {t.kind[o.kind]} · {t.taken}
       </span>
       <blockquote className="mt-2 whitespace-pre-wrap break-words font-display text-xl leading-snug">“{o.message}”</blockquote>
       <figcaption className="mt-2 text-xs text-snow-dim">
         — {o.name}
-        {mine && " (you)"} · {new Date(o.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+        {mine && t.you} · {new Date(o.created_at).toLocaleDateString(t.locale, { month: "short", day: "numeric" })}
       </figcaption>
     </figure>
   );
 }
 
 function HangForm({ anchorKey, left }: { anchorKey: string; left: number }) {
+  const t = useT();
   const [kind, setKind] = useState<OrnamentKind>("bauble");
   const [color, setColor] = useState(COLORS[0]);
   const [message, setMessage] = useState("");
@@ -765,23 +786,24 @@ function HangForm({ anchorKey, left }: { anchorKey: string; left: number }) {
     try {
       await hangOrnament({ anchor: anchorKey, kind, color, message });
     } catch (err) {
-      setError((err as Error).message);
+      setError(errorCode(err));
       setBusy(false);
     }
   };
   return (
     <form onSubmit={submit} className="mt-4">
       <p className="text-sm text-snow-dim">
-        This branch is free. Hang an ornament with a message — once it’s up, the branch is yours. ({left} left)
+        {t.hangIntro(left)}
       </p>
       <Segmented<OrnamentKind>
-        legend="Ornament"
+        name="ornament-kind"
+        legend={t.ornament}
         value={kind}
-        options={(Object.keys(KIND_LABEL) as OrnamentKind[]).map((k) => [k, KIND_LABEL[k]])}
+        options={(Object.keys(KIND_LABEL) as OrnamentKind[]).map((k) => [k, t.kind[k]])}
         onChange={setKind}
       />
       <fieldset className="mt-4">
-        <legend className="mb-2 text-sm">Colour</legend>
+        <legend className="mb-2 text-sm">{t.colour}</legend>
         <div className="flex gap-2">
           {COLORS.map((c) => (
             <label key={c} className="relative grid size-9 cursor-pointer place-items-center">
@@ -792,7 +814,7 @@ function HangForm({ anchorKey, left }: { anchorKey: string; left: number }) {
         </div>
       </fieldset>
       <label htmlFor="ornament-message" className="mt-4 block text-sm">
-        Message
+        {t.message}
       </label>
       <textarea
         id="ornament-message"
@@ -801,7 +823,7 @@ function HangForm({ anchorKey, left }: { anchorKey: string; left: number }) {
         maxLength={MESSAGE_MAX}
         value={message}
         onChange={(e) => setMessage(e.target.value)}
-        placeholder="Merry Christmas, team!"
+        placeholder={t.messagePlaceholder}
         className="mt-2 w-full resize-none rounded-xl border border-snow/15 bg-night/40 px-3 py-2 text-[16px] text-snow placeholder:text-snow-dim/60 focus:border-ice/60 focus:outline-none"
       />
       <p className="mt-1 text-right font-mono text-[11px] text-snow-dim/70">
@@ -809,7 +831,7 @@ function HangForm({ anchorKey, left }: { anchorKey: string; left: number }) {
       </p>
       {error && (
         <p role="alert" className="mt-2 text-sm text-[#ff9c9c]">
-          {error}
+          {errorText(t, error)}
         </p>
       )}
       <button
@@ -817,7 +839,7 @@ function HangForm({ anchorKey, left }: { anchorKey: string; left: number }) {
         disabled={busy || !message.trim()}
         className="mt-3 h-11 w-full rounded-full bg-snow text-sm font-medium text-night transition-opacity disabled:opacity-50"
       >
-        {busy ? "Hanging…" : "Hang it here"}
+        {busy ? t.hanging : t.hangIt}
       </button>
     </form>
   );

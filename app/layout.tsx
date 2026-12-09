@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import "./globals.css";
+import { LangSync } from "@/lib/i18n";
 
 const geist = Geist({ variable: "--font-geist", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
@@ -20,8 +21,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${geist.variable} ${geistMono.variable} ${serif.variable} antialiased`}>
-      <body className="grain min-h-svh">{children}</body>
+    <html lang="ja" className={`${geist.variable} ${geistMono.variable} ${serif.variable} antialiased`}>
+      <body className="grain min-h-svh">
+        <LangSync />
+        {children}
+      </body>
     </html>
   );
 }

@@ -7,6 +7,7 @@ import { skipIntro, useViewer } from "@/stores/viewer";
 import type { Boot, BootEvent, SceneMode } from "@/features/tree/Scene";
 import { Flake } from "./flake";
 import { seedFromText } from "@/features/tree/snowflake";
+import { useT } from "@/lib/i18n";
 
 export const TEAM_SEED = seedFromText("Team Snowflake");
 
@@ -136,20 +137,21 @@ function bootProgress(b: Boot) {
 }
 
 function Loader({ boot, progress }: { boot: Boot; progress: number }) {
+  const t = useT();
   const [loaded, total] = boot.files;
   const filesDone = boot.created && total > 0 && loaded >= total;
   const pct = Math.round(Math.max(progress, 0.06) * 100);
   const status = !boot.created
-    ? "Unwrapping the tree"
+    ? t.unwrapping
     : !filesDone
-      ? `Building the town${total ? ` · ${loaded}/${total}` : ""}`
+      ? `${t.buildingTown}${total ? ` · ${loaded}/${total}` : ""}`
       : !boot.frame || !boot.warm
-        ? "Hanging the lights"
-        : "Waking the snowmen";
+        ? t.hangingLights
+        : t.wakingSnowmen;
   return (
     <motion.div
       role="status"
-      aria-label={`Loading, ${pct}%`}
+      aria-label={t.loaderAria(pct)}
       initial={{ opacity: 1 }}
       exit={{ opacity: 0, scale: 1.04, filter: "blur(10px)", transition: { duration: 1, ease: [0.16, 1, 0.3, 1] } }}
       className="fixed inset-0 z-[60] grid place-items-center bg-[radial-gradient(ellipse_at_50%_40%,#0d2140,#01040d_70%)] text-snow"

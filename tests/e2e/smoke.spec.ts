@@ -3,10 +3,31 @@ import { expect, test, type Page } from "@playwright/test";
 // the 3D pages sit behind a loading screen until models and shaders are ready; on CI's software GPU that runs to
 // its 15 s cap, so wait for it like a person would and give each test room for it
 test.describe.configure({ timeout: 60_000 });
+const LOADER = /^(Loading|読み込み中)/;
 async function open(page: Page, url: string) {
   await page.goto(url);
-  await page.getByRole("status", { name: /^Loading/ }).waitFor({ state: "detached", timeout: 25_000 });
+  await page.getByRole("status", { name: LOADER }).waitFor({ state: "detached", timeout: 25_000 });
 }
+
+// the app defaults to Japanese; these checks read the English text, so pick English the way a visitor would
+// (the toggle saves it on the device), except in the language test itself
+test.beforeEach(async ({ page }, info) => {
+  if (info.title.startsWith("language")) return;
+  await page.addInitScript(() => localStorage.setItem("tv:lang", JSON.stringify({ state: { lang: "en" }, version: 0 })));
+});
+
+test("language: Japanese by default, one tap to English, remembered", async ({ page }) => {
+  await open(page, "/");
+  await expect(page.locator("html")).toHaveAttribute("lang", "ja");
+  await expect(page.getByRole("heading", { name: "ランキング" })).toBeVisible();
+  await page.getByRole("button", { name: "Switch to English" }).click();
+  await expect(page.getByRole("heading", { name: "Leaderboard" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Leaderboard" })).toBeVisible();
+  await page.getByRole("button", { name: "日本語に切り替え" }).click();
+  await expect(page.getByRole("heading", { name: "ランキング" })).toBeVisible();
+});
 
 test("landing: team name, leaderboard, and the way in", async ({ page }) => {
   await open(page, "/");
@@ -90,7 +111,7 @@ test("tree stays visible across back/forward (pages are kept alive by Activity);
     });
   await open(page, "/");
   await page.getByRole("link", { name: "Step inside the tree" }).click();
-  await page.getByRole("status", { name: /^Loading/ }).waitFor({ state: "detached", timeout: 25_000 });
+  await page.getByRole("status", { name: LOADER }).waitFor({ state: "detached", timeout: 25_000 });
   await page.getByRole("button", { name: "Just look around" }).click();
   await page.getByRole("button", { name: "Skip intro" }).click();
   await expect(page.getByRole("button", { name: "Branch list" })).toBeVisible();

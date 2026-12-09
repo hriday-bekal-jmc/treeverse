@@ -8,6 +8,8 @@ import { Stage, Wordmark } from "./stage";
 import { daysUntilChristmas, demoEvent } from "@/lib/event";
 import { backendReady, leaderboard, SANTA_COUNT, type LeaderRow } from "@/lib/game";
 import { refresh } from "@/stores/game";
+import { useT } from "@/lib/i18n";
+import { LangToggle } from "./lang-toggle";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 const ENTER = `/e/${demoEvent.slug}`;
@@ -37,14 +39,18 @@ export default function Landing() {
 }
 
 function TopBar() {
+  const t = useT();
   return (
     <header className="fixed inset-x-0 top-0 z-30 flex items-center justify-between bg-gradient-to-b from-night/85 via-night/40 to-transparent px-5 pb-8 pt-4 sm:px-8 sm:pt-6">
-      <Link href="/" aria-label="TreeVerse home">
+      <Link href="/" aria-label={t.home}>
         <Wordmark />
       </Link>
-      <Link href={ENTER} className="glass inline-flex h-11 items-center rounded-full px-5 text-sm font-medium transition-colors hover:bg-snow/10">
-        Enter
-      </Link>
+      <div className="flex items-center gap-2">
+        <LangToggle />
+        <Link href={ENTER} className="glass inline-flex h-11 items-center rounded-full px-5 text-sm font-medium transition-colors hover:bg-snow/10">
+          {t.enter}
+        </Link>
+      </div>
     </header>
   );
 }
@@ -154,6 +160,7 @@ function useNights() {
 
 /** Team name over the slowly turning tree. */
 function Hero() {
+  const t = useT();
   const nights = useNights();
   const { scrollY } = useScroll();
   const y = useTransform(scrollY, [0, 600], [0, -100]);
@@ -173,7 +180,7 @@ function Hero() {
           {nights !== null && (
             <span className="inline-flex items-center gap-2 rounded-full border border-gold/30 bg-gold/10 px-3 py-1 text-gold">
               <span className="size-1.5 animate-pulse rounded-full bg-gold" />
-              {nights === 0 ? "Merry Christmas" : `${nights} night${nights === 1 ? "" : "s"} to go`}
+              {t.nights(nights)}
             </span>
           )}
         </FadeUp>
@@ -192,12 +199,13 @@ function Hero() {
 
 /** Let it snow + the Santa hunt leaderboard. */
 function Snow() {
+  const t = useT();
   return (
     <section className="flex min-h-svh flex-col items-center justify-center gap-14 px-5 pb-[max(3rem,env(safe-area-inset-bottom))] pt-24 lg:flex-row lg:items-center lg:justify-between lg:px-20">
       <div className="text-center lg:text-left">
-        <Reveal text="Let it *snow.*" className="font-display text-[clamp(3rem,10vw,7.5rem)] leading-[0.9] tracking-[-0.03em] text-glow" />
+        <Reveal key={t.letItSnow} text={t.letItSnow} className="font-display text-[clamp(3rem,10vw,7.5rem)] leading-[0.9] tracking-[-0.03em] text-glow" />
         <FadeUp delay={0.3} className="mt-10">
-          <PrimaryCTA>Step inside the tree</PrimaryCTA>
+          <PrimaryCTA>{t.stepInside}</PrimaryCTA>
         </FadeUp>
       </div>
       <FadeUp delay={0.2} className="w-full max-w-md">
@@ -208,6 +216,7 @@ function Snow() {
 }
 
 function Leaderboard() {
+  const t = useT();
   const [rows, setRows] = useState<LeaderRow[] | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -232,21 +241,21 @@ function Leaderboard() {
 
   return (
     <div className="glass glass-solid rounded-3xl p-6" aria-labelledby="lb-title">
-      <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-gold">Santa hunt</p>
+      <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-gold">{t.santaHunt}</p>
       <h2 id="lb-title" className="mt-1 font-display text-3xl">
-        Leaderboard
+        {t.leaderboard}
       </h2>
       <p className="mt-1 text-sm text-snow-dim">
-        {SANTA_COUNT} Santas hide in the tree and around the town. Most found wins; on a tie, whoever got there first.
+        {t.lbIntro(SANTA_COUNT)}
       </p>
       {!backendReady ? (
-        <p className="mt-5 text-sm text-snow-dim">The leaderboard appears once the game server is connected.</p>
+        <p className="mt-5 text-sm text-snow-dim">{t.lbOffline}</p>
       ) : failed && !rows ? (
-        <p className="mt-5 text-sm text-snow-dim">Couldn’t load the leaderboard. It’ll retry in a moment.</p>
+        <p className="mt-5 text-sm text-snow-dim">{t.lbFailed}</p>
       ) : rows === null ? (
-        <p className="mt-5 text-sm text-snow-dim">Loading…</p>
+        <p className="mt-5 text-sm text-snow-dim">{t.loading}</p>
       ) : rows.length === 0 ? (
-        <p className="mt-5 text-sm text-snow-dim">No Santas found yet. Be the first!</p>
+        <p className="mt-5 text-sm text-snow-dim">{t.lbEmpty}</p>
       ) : (
         <ol className="mt-5 space-y-1.5">
           {rows.map((r) => (
