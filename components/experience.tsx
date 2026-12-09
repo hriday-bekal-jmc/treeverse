@@ -364,7 +364,7 @@ function BranchList({ ref }: { ref: React.RefObject<HTMLDialogElement | null> })
             </p>
           </div>
           <form method="dialog">
-            <IconButton label={t.closeBranchList}>
+            <IconButton type="submit" label={t.closeBranchList}>
               <Svg d="M6 6l12 12M18 6L6 18" />
             </IconButton>
           </form>
@@ -929,7 +929,7 @@ function AdminPanel({ dialog }: { dialog: React.RefObject<HTMLDialogElement | nu
             </h2>
           </div>
           <form method="dialog">
-            <IconButton label="Close admin">
+            <IconButton type="submit" label="Close admin">
               <Svg d="M6 6l12 12M18 6L6 18" />
             </IconButton>
           </form>

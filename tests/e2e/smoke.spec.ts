@@ -62,6 +62,9 @@ test.describe("static view", () => {
     await page.getByRole("button", { name: "Branch list" }).click();
     const dialog = page.getByRole("dialog", { name: "Branches" });
     await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Close branch list" }).click();
+    await expect(dialog).toBeHidden();
+    await page.getByRole("button", { name: "Branch list" }).click();
     await dialog.getByRole("tab", { name: "Back" }).click();
     const first = dialog.getByRole("button", { name: /^a\d{3}$/ }).first();
     const key = (await first.textContent())!;
