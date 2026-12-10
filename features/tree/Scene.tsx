@@ -38,11 +38,25 @@ export default function Scene({ mode, active, revealed, onBoot, onLost }: Props)
 
   const mobile = isTouch();
   const maxDpr = tier === "low" ? 1.1 : mobile ? 1.25 : 2; // phones are fill-rate bound: every pixel costs while you drag
-  // when frames drop mid-session, render fewer pixels. Switching to the low tier then would rebuild the scene and
-  // recompile ~25 shaders: a 2 s freeze on a phone, which is worse than the slowness it was meant to fix
+  // when a device can't keep up, step down until it can: fewer pixels first (no rebuild), then the low tier
+  // (one ~2 s shader rebuild, worth it on a device that's already crawling), then drop the town (scenery only)
   const [dprCap, setDprCap] = useState(2);
+  const [noTown, setNoTown] = useState(false);
+  const struggling = ({ fps }: { fps: number }) => {
+    if (useViewer.getState().quality !== "auto") return; // the person picked a quality: respect it
+    if (fps < 20 && tier === "high") {
+      // far behind (a slideshow): skip the small steps, or it takes most of a minute to become usable
+      setDprCap(1);
+      set({ tier: "low" });
+    } else if (dprCap > 0.75) setDprCap((c) => Math.max(0.75, Math.min(c, maxDpr) - 0.25));
+    else if (tier === "high") set({ tier: "low" });
+    else setNoTown(true);
+  };
+  const debug = useMemo(() => new URLSearchParams(window.location.search).has("debug"), []);
+  const stats = useRef<HTMLPreElement>(null);
 
   return (
+    <>
     <Canvas
       frameloop={!active ? "never" : motion ? "always" : "demand"}
       dpr={[Math.min(1, dprCap), Math.min(maxDpr, dprCap)]}
@@ -68,9 +82,10 @@ export default function Scene({ mode, active, revealed, onBoot, onLost }: Props)
       aria-hidden
     >
       <color attach="background" args={["#01040d"]} />
-      <PerformanceMonitor
-        onDecline={() => useViewer.getState().quality === "auto" && setDprCap((c) => Math.max(0.75, Math.min(c, maxDpr) - 0.25))}
-      />
+      {/* only once it's on screen (loading hitches aren't the device's pace) and animating (on-demand frames
+          would read as a slow device); "slow" = under 35 fps, whatever the screen's refresh rate */}
+      {revealed && motion && <PerformanceMonitor bounds={() => [35, 55]} onDecline={struggling} />}
+      {debug && <Stats out={stats} town={!software && !noTown} />}
       <Lighting mode={mode} shadows={tier === "high" && !mobile} />
       <BootReport onBoot={onBoot} composer={tier === "high"} />
       <Environment resolution={128} frames={1}>
@@ -83,7 +98,7 @@ export default function Scene({ mode, active, revealed, onBoot, onLost }: Props)
       {mode === "explore" && <HiddenSantas motion={motion} />}
       <Atmosphere motion={motion} mode={mode} />
       {/* the town streams in (Kenney models) without ever holding up the tree */}
-      <World mode={mode} motion={motion} low={tier === "low"} town={!software} revealed={revealed} onReady={townReady} />
+      <World mode={mode} motion={motion} low={tier === "low"} town={!software && !noTown} revealed={revealed} onReady={townReady} />
 
       {mode === "hero" ? <HeroRig motion={motion} /> : <ExploreRig motion={motion} />}
 
@@ -95,7 +110,44 @@ export default function Scene({ mode, active, revealed, onBoot, onLost }: Props)
         </EffectComposer>
       )}
     </Canvas>
+    {debug && (
+      <pre
+        ref={stats}
+        className="pointer-events-none fixed bottom-24 left-2 z-50 whitespace-pre-wrap rounded-xl bg-black/75 p-2 font-mono text-[10px] leading-4 text-white"
+      />
+    )}
+    </>
   );
+}
+
+/** `?debug` on the URL: what this device is running, for working out why one phone struggles. */
+function Stats({ out, town }: { out: React.RefObject<HTMLPreElement | null>; town: boolean }) {
+  const { gl, size } = useThree();
+  const frames = useRef<number[]>([]);
+  const wrote = useRef(0);
+  const gpu = useMemo(() => {
+    const ctx = gl.getContext();
+    const info = ctx.getExtension("WEBGL_debug_renderer_info");
+    return String(ctx.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : ctx.RENDERER));
+  }, [gl]);
+  useFrame(() => {
+    const now = performance.now();
+    const f = frames.current;
+    f.push(now);
+    while (f.length && f[0] < now - 1000) f.shift();
+    if (!out.current || now - wrote.current < 500) return;
+    wrote.current = now;
+    const v = useViewer.getState();
+    const nav = navigator as Navigator & { deviceMemory?: number };
+    out.current.textContent = [
+      `gpu ${gpu}`,
+      `fps ${f.length}  dpr ${gl.getPixelRatio().toFixed(2)}  ${size.width}x${size.height}`,
+      `tier ${effectiveTier(v)} (quality ${v.quality})  town ${town ? "on" : "off"}`,
+      `cores ${nav.hardwareConcurrency ?? "?"}  memory ${nav.deviceMemory ?? "?"} GB  touch ${isTouch()}`,
+      `reduced motion ${matchMedia("(prefers-reduced-motion: reduce)").matches}`,
+    ].join("\n");
+  });
+  return null;
 }
 
 /** Tells the loading screen how the downloads are going, and pre-compiles every shader once the first frame is up,
