@@ -52,8 +52,26 @@ test("tree page asks for a name; without a server you can still look around", as
 });
 
 test.describe("static view", () => {
-  // the list is about reachability, not animation; on-demand rendering keeps the software GPU in CI responsive
+  // Reduce Motion on: no entrance or sway, but the frame loop must keep running (on-demand frames lagged on iPhones)
   test.use({ reducedMotion: "reduce" });
+  test("reduce motion: the scene keeps drawing frames", async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { __draws: number };
+      w.__draws = 0;
+      for (const C of [WebGL2RenderingContext, WebGLRenderingContext]) {
+        const clear = C.prototype.clear;
+        C.prototype.clear = function (mask) {
+          w.__draws++;
+          return clear.call(this, mask);
+        };
+      }
+    });
+    await open(page, "/e/demo");
+    const draws = () => page.evaluate(() => (window as unknown as { __draws: number }).__draws);
+    const before = await draws();
+    await page.waitForTimeout(2000); // nobody touching anything
+    expect((await draws()) - before).toBeGreaterThan(5);
+  });
   test("viewer: every branch reachable from the keyboard list", async ({
     page,
   }) => {

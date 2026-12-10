@@ -58,7 +58,9 @@ export default function Scene({ mode, active, revealed, onBoot, onLost }: Props)
   return (
     <>
     <Canvas
-      frameloop={!active ? "never" : motion ? "always" : "demand"}
+      // always a steady frame loop, even with Reduce Motion on: on-demand frames made dragging and pinching lag on
+      // iPhones (Safari). Reduce Motion still switches off the movement itself: entrance, sway, turntable, glides
+      frameloop={active ? "always" : "never"}
       dpr={[Math.min(1, dprCap), Math.min(maxDpr, dprCap)]}
       camera={{ position: [0, 5.5, 15], fov: 36, near: 0.1, far: 120 }}
       gl={{ antialias: tier === "low", powerPreference: "high-performance", alpha: false }}
@@ -82,9 +84,9 @@ export default function Scene({ mode, active, revealed, onBoot, onLost }: Props)
       aria-hidden
     >
       <color attach="background" args={["#01040d"]} />
-      {/* only once it's on screen (loading hitches aren't the device's pace) and animating (on-demand frames
-          would read as a slow device); "slow" = under 35 fps, whatever the screen's refresh rate */}
-      {revealed && motion && <PerformanceMonitor bounds={() => [35, 55]} onDecline={struggling} />}
+      {/* only once it's on screen (loading hitches aren't the device's pace); "slow" = under 35 fps, whatever the
+          screen's refresh rate */}
+      {revealed && <PerformanceMonitor bounds={() => [35, 55]} onDecline={struggling} />}
       {debug && <Stats out={stats} town={!software && !noTown} />}
       <Lighting mode={mode} shadows={tier === "high" && !mobile} />
       <BootReport onBoot={onBoot} composer={tier === "high"} />
@@ -232,7 +234,7 @@ const HERO = {
 };
 
 function HeroRig({ motion }: { motion: boolean }) {
-  const { camera, size, invalidate } = useThree();
+  const { camera, size } = useThree();
   const look = useRef(HERO.near.look.clone());
   const tmp = useMemo(() => new THREE.Vector3(), []);
   const lookAt = useMemo(() => new THREE.Vector3(), []);
@@ -253,12 +255,6 @@ function HeroRig({ motion }: { motion: boolean }) {
     };
   }, [camera, size]);
 
-  useEffect(() => {
-    if (motion) return;
-    const onScroll = () => invalidate();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, [motion, invalidate]);
 
   useFrame((state, dt) => {
     const p = scrollProgress();
