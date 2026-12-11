@@ -74,6 +74,17 @@ const en = {
   ofN: (f: number, n: number) => `${f} of ${n}`,
   joinGame: "Enter your name to play",
   skipIntro: "Skip intro",
+  motionTitle: "Reduce Motion is on",
+  motionBody:
+    "Your device asks websites to cut animation, so the tree skips its entrance and can feel slow. To see it at its best, turn the setting off while you visit (and back on afterwards if you rely on it):",
+  motionSteps: {
+    ios: "Settings → Accessibility → Motion → Reduce Motion (off)",
+    android: "Settings → Accessibility → Color and motion → Remove animations (off). The place varies by phone.",
+    mac: "System Settings → Accessibility → Display → Reduce motion (off)",
+    windows: "Settings → Accessibility → Visual effects → Animation effects (on)",
+    other: "Turn off “reduce motion” in your device’s accessibility settings.",
+  } as Record<"ios" | "android" | "mac" | "windows" | "other", string>,
+  motionOk: "Got it",
   controls: "Controls",
   showControls: "Show controls",
   controlsTouch: [
@@ -203,6 +214,17 @@ const ja: Dict = {
   ofN: (f, n) => `${n}人中${f}人`,
   joinGame: "名前を入力して参加する",
   skipIntro: "イントロをスキップ",
+  motionTitle: "「視差効果を減らす」がオンです",
+  motionBody:
+    "この端末はアニメーションを減らす設定のため、ツリーの登場演出が表示されず、動きが重く感じることがあります。きれいに見るには、閲覧中だけ設定をオフにしてください（普段お使いの方は、あとで元に戻してください）：",
+  motionSteps: {
+    ios: "設定 → アクセシビリティ → 動作 → 視差効果を減らす（オフ）",
+    android: "設定 → ユーザー補助 → 色と動き → アニメーションを削除（オフ）※機種により場所が異なります",
+    mac: "システム設定 → アクセシビリティ → ディスプレイ → 視差効果を減らす（オフ）",
+    windows: "設定 → アクセシビリティ → 視覚効果 → アニメーション効果（オン）",
+    other: "端末のアクセシビリティ設定で「動きを減らす」をオフにしてください。",
+  },
+  motionOk: "OK",
   controls: "操作方法",
   showControls: "操作方法を表示",
   controlsTouch: [

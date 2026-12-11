@@ -54,6 +54,18 @@ test("tree page asks for a name; without a server you can still look around", as
 test.describe("static view", () => {
   // Reduce Motion on: no entrance or sway, but the frame loop must keep running (on-demand frames lagged on iPhones)
   test.use({ reducedMotion: "reduce" });
+  test("reduce motion: says so, with where to turn it off; OK puts it away", async ({ page }) => {
+    await open(page, "/e/demo");
+    await page.getByRole("button", { name: "Just look around" }).click(); // the name box is modal: it comes first
+    const note = page.getByRole("note", { name: "Reduce Motion is on" });
+    await expect(note).toBeVisible();
+    await expect(note).toContainText("Accessibility");
+    await note.getByRole("button", { name: "Got it" }).click();
+    await expect(note).toBeHidden();
+    await page.reload();
+    await expect(page.getByRole("status", { name: LOADER })).toBeHidden({ timeout: 25_000 });
+    await expect(note).toBeHidden(); // once per visit
+  });
   test("reduce motion: the scene keeps drawing frames", async ({ page }) => {
     await page.addInitScript(() => {
       const w = window as unknown as { __draws: number };
@@ -115,6 +127,12 @@ test("controls tile: this device's gestures, goes on touch, ? brings it back", a
   await expect(tile).toBeHidden();
   await page.getByRole("button", { name: "Show controls" }).click();
   await expect(tile).toBeVisible();
+});
+
+test("no Reduce Motion notice when the setting is off", async ({ page }) => {
+  await open(page, "/e/demo");
+  await page.waitForTimeout(500);
+  await expect(page.getByRole("note")).toHaveCount(0);
 });
 
 test("snow globe toggle reveals shake", async ({ page }) => {

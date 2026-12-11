@@ -125,6 +125,7 @@ export function Stage({ mode, fallback }: { mode: SceneMode; fallback?: ReactNod
         )}
       </div>
       <AnimatePresence>{gl !== "none" && !lost && !ready && <Loader key="loader" boot={boot} progress={progress} />}</AnimatePresence>
+      {gl === "ok" && ready && <MotionNotice />}
     </>
   );
 }
@@ -175,5 +176,56 @@ function Loader({ boot, progress }: { boot: Boot; progress: number }) {
         </p>
       </div>
     </motion.div>
+  );
+}
+
+type Os = "ios" | "android" | "mac" | "windows" | "other";
+function detectOs(): Os {
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return "ios"; // iPadOS says Mac
+  if (/Android/.test(ua)) return "android";
+  if (/Macintosh/.test(ua)) return "mac";
+  if (/Windows/.test(ua)) return "windows";
+  return "other";
+}
+
+/**
+ * Reduce Motion (an OS accessibility setting) skips the entrance, and on iPhones Safari also makes the scene lag.
+ * Say so once per visit, with where that device keeps the switch. Goes away by itself once the setting is off.
+ */
+function MotionNotice() {
+  const t = useT();
+  const reduce = useReducedMotion();
+  const [os, setOs] = useState<Os | null>(null);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only read (user agent, this visit's dismissal)
+    if (!sessionStorage.getItem("tv:motion-note")) setOs(detectOs());
+  }, []);
+  const close = () => {
+    sessionStorage.setItem("tv:motion-note", "1");
+    setOs(null);
+  };
+  return (
+    <AnimatePresence>
+      {reduce && os && (
+        <motion.div
+          role="note"
+          aria-labelledby="motion-title"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          className="glass glass-solid fixed bottom-28 left-1/2 z-40 w-[min(92vw,26rem)] -translate-x-1/2 rounded-3xl p-5 text-sm text-snow"
+        >
+          <p id="motion-title" className="font-medium">
+            {t.motionTitle}
+          </p>
+          <p className="mt-1 text-snow-dim">{t.motionBody}</p>
+          <p className="mt-3 rounded-2xl bg-snow/[0.07] px-3 py-2 font-medium">{t.motionSteps[os]}</p>
+          <button type="button" onClick={close} className="mt-3 h-11 w-full rounded-full bg-snow font-medium text-night active:scale-[0.98]">
+            {t.motionOk}
+          </button>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
