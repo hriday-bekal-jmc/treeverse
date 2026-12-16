@@ -66,6 +66,29 @@ test.describe("static view", () => {
     await expect(page.getByRole("status", { name: LOADER })).toBeHidden({ timeout: 25_000 });
     await expect(note).toBeHidden(); // once per visit
   });
+  test("phones get a walk stick that moves the view; computers don't", async ({ page, isMobile }) => {
+    await open(page, "/e/demo?debug");
+    await page.getByRole("button", { name: "Just look around" }).click();
+    await page.getByRole("button", { name: "Got it" }).click(); // the Reduce Motion note
+    const pad = page.getByRole("application", { name: /Walk stick/ });
+    if (!isMobile) return void (await expect(pad).toHaveCount(0));
+    await expect(pad).toBeVisible();
+    const cam = async () => (await page.locator("pre").last().innerText()).match(/camera (.*)/)![1];
+    await page.waitForTimeout(1500);
+    const before = await cam();
+    const box = (await pad.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y); // push forward
+    await page.waitForTimeout(1500);
+    await page.mouse.up();
+    await page.waitForTimeout(800);
+    expect(await cam()).not.toBe(before);
+    const stopped = await cam();
+    await page.waitForTimeout(800);
+    expect(await cam()).toBe(stopped); // let go: stands still
+  });
+
   test("reduce motion: the scene keeps drawing frames", async ({ page }) => {
     await page.addInitScript(() => {
       const w = window as unknown as { __draws: number };

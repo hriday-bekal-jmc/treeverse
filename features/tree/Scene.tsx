@@ -8,7 +8,7 @@ import { ToneMappingMode } from "postprocessing";
 import { useReducedMotion } from "motion/react";
 import * as THREE from "three";
 import { Atmosphere, Tree, anchorByKey, scrollProgress } from "./Tree";
-import { effectiveTier, isTouch, useViewer } from "@/stores/viewer";
+import { effectiveTier, isTouch, stick, useViewer } from "@/stores/viewer";
 import { introSeconds, introState } from "./intro";
 import { World } from "@/features/world/World";
 import { HiddenSantas } from "./HiddenSantas";
@@ -124,7 +124,7 @@ export default function Scene({ mode, active, revealed, onBoot, onLost }: Props)
 
 /** `?debug` on the URL: what this device is running, for working out why one phone struggles. */
 function Stats({ out, town }: { out: React.RefObject<HTMLPreElement | null>; town: boolean }) {
-  const { gl, size } = useThree();
+  const { gl, size, camera } = useThree();
   const frames = useRef<number[]>([]);
   const wrote = useRef(0);
   const gpu = useMemo(() => {
@@ -147,6 +147,7 @@ function Stats({ out, town }: { out: React.RefObject<HTMLPreElement | null>; tow
       `tier ${effectiveTier(v)} (quality ${v.quality})  town ${town ? "on" : "off"}`,
       `cores ${nav.hardwareConcurrency ?? "?"}  memory ${nav.deviceMemory ?? "?"} GB  touch ${isTouch()}`,
       `reduced motion ${matchMedia("(prefers-reduced-motion: reduce)").matches}`,
+      `camera ${camera.position.toArray().map((n) => n.toFixed(2)).join(" ")}`,
     ].join("\n");
   });
   return null;
@@ -277,7 +278,7 @@ const HOME = { pos: new THREE.Vector3(0, 1.95, 6.6), target: new THREE.Vector3(0
 const TOP = { pos: new THREE.Vector3(0, 2.55, 3.4), target: new THREE.Vector3(0, 2.95, 0) };
 
 /** where the orbit target may roam: into any branch, and out across the town (Santas hide there too) */
-const BOUNDS = new THREE.Box3(new THREE.Vector3(-32, 0.15, -32), new THREE.Vector3(32, 5, 32));
+const BOUNDS = new THREE.Box3(new THREE.Vector3(-40, 0.1, -40), new THREE.Vector3(40, 8, 40));
 const { ACTION } = CameraControlsImpl;
 const IDLE_SPIN = 6; // seconds without input before the slow turntable resumes
 
@@ -333,7 +334,15 @@ function ExploreRig({ motion }: { motion: boolean }) {
 
   useFrame((_, dt) => {
     const c = controls.current;
-    if (!c || !motion) return;
+    if (!c) return;
+    if (stick.x || stick.y) {
+      // walk: level with the ground, faster the further the stick is pushed
+      const step = 2.4 * Math.min(dt, 0.05);
+      void c.forward(stick.y * step, false);
+      void c.truck(stick.x * step, 0, false);
+      idle.current = 0;
+    }
+    if (!motion) return;
     idle.current += dt;
     // gentle turntable when nobody is touching it; eases in so it never jerks
     const k = Math.min(1, Math.max(0, (idle.current - IDLE_SPIN) / 3));
@@ -355,10 +364,10 @@ function ExploreRig({ motion }: { motion: boolean }) {
       // pinching keeps moving toward your finger past minDistance (pushes the orbit point along), so you can get
       // in among the branches to a Santa instead of stalling 0.6 m from wherever the orbit point happens to be
       infinityDolly
-      minDistance={0.6}
-      maxDistance={15}
-      minPolarAngle={0.12 * Math.PI}
-      maxPolarAngle={0.5 * Math.PI - 0.04}
+      minDistance={0.3}
+      maxDistance={30}
+      minPolarAngle={0.03 * Math.PI}
+      maxPolarAngle={0.5 * Math.PI - 0.02}
       // any input (drag, wheel, pinch) takes over: stop the turntable, drop the slow fly-in pace
       onControl={() => {
         idle.current = 0;

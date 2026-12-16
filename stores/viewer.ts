@@ -65,3 +65,7 @@ export const effectiveTier = (s: Pick<Viewer, "quality" | "tier">) => (s.quality
 
 /** Phones and tablets: same look, lighter on the GPU (no shadow maps, lower pixel ratio, cheaper bloom, fewer points). */
 export const isTouch = () => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
+
+/** On-screen joystick (phones): x = strafe right, y = walk forward, each -1..1. Read every frame by the camera
+ *  rig, so a plain object rather than store state (no re-render per finger move). */
+export const stick = { x: 0, y: 0 };

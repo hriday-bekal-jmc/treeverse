@@ -33,7 +33,6 @@ const en = {
   wakingSnowmen: "Waking the snowmen",
 
   backHome: "Back to TreeVerse home",
-  placeholder: "Placeholder tree",
   treeControls: "Tree controls",
   resetView: "Reset view",
   showSockets: "Show branch sockets",
@@ -87,10 +86,12 @@ const en = {
   motionOk: "Got it",
   controls: "Controls",
   showControls: "Show controls",
+  joystick: "Walk stick: push to walk, release to stop",
   controlsTouch: [
     ["Drag with one finger", "Look around"],
     ["Pinch with two fingers", "Zoom in and out"],
     ["Swipe with two fingers", "Move"],
+    ["Stick, bottom left", "Walk around"],
     ["Tap", "Pick a branch or a Santa"],
   ] as [string, string][],
   controlsMouse: [
@@ -173,7 +174,6 @@ const ja: Dict = {
   wakingSnowmen: "雪だるまを起こしています",
 
   backHome: "TreeVerse ホームに戻る",
-  placeholder: "仮のツリー",
   treeControls: "ツリーの操作",
   resetView: "視点をリセット",
   showSockets: "枝の位置を表示",
@@ -227,10 +227,12 @@ const ja: Dict = {
   motionOk: "OK",
   controls: "操作方法",
   showControls: "操作方法を表示",
+  joystick: "移動スティック：倒すと歩き、離すと止まります",
   controlsTouch: [
     ["1本指でドラッグ", "見回す"],
     ["2本指でピンチ", "ズームイン・アウト"],
     ["2本指でスワイプ", "移動"],
+    ["左下のスティック", "歩いて移動"],
     ["タップ", "枝やサンタを選ぶ"],
   ],
   controlsMouse: [

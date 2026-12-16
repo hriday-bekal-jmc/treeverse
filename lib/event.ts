@@ -5,7 +5,6 @@ export const demoEvent = {
   team: { en: "Team Snowflake", ja: "チーム・スノーフレーク" },
   subtitle: "Office Christmas",
   timezone: "Asia/Tokyo",
-  isDemo: true,
 } as const;
 
 /** Calendar date (YYYY-MM-DD parts) of `now` in `timeZone`. */

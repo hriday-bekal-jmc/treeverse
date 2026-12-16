@@ -15,6 +15,8 @@ const WHITE = "#f4f1ea";
 const SKIN = "#f0c8a8";
 const BURST = 28;
 
+const GONE = 2.4; // s after he's found
+
 export function HiddenSantas({ motion }: { motion: boolean }) {
   const spots = useMemo(() => santaSpots(), []);
   return spots.map((s) => <Santa key={s.id} spot={s} motion={motion} />);
@@ -23,7 +25,7 @@ export function HiddenSantas({ motion }: { motion: boolean }) {
 function Santa({ spot, motion }: { spot: SantaSpot; motion: boolean }) {
   const found = useGame((s) => s.found.includes(spot.id));
   const justAt = useGame((s) => (s.justFound?.santa === spot.id ? s.justFound.at : null));
-  // found on an earlier visit: already waving, no burst
+  // found on an earlier visit: already gone
   const foundAt = found ? (justAt ?? -1e9) : null;
   const root = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
@@ -53,10 +55,11 @@ function Santa({ spot, motion }: { spot: SantaSpot; motion: boolean }) {
   const at = useMemo(() => new THREE.Vector3(...spot.position), [spot]);
   const hover = useMemo(() => !isTouch(), []);
   useFrame((state) => {
-    if (root.current) root.current.visible = state.camera.position.distanceTo(at) < near;
+    const age = foundAt === null ? -1 : (performance.now() - foundAt) / 1000;
+    // once found he celebrates, then he's gone (so the next ones are easier to spot)
+    if (root.current) root.current.visible = age < GONE && state.camera.position.distanceTo(at) < near;
     if (!root.current?.visible) return;
     const t = motion ? state.clock.elapsedTime : 0;
-    const age = foundAt === null ? -1 : (performance.now() - foundAt) / 1000;
     if (!root.current || !body.current || !head.current || !wave.current || !lantern.current || !burst.current) return;
 
     if (age < 0) {
@@ -71,7 +74,8 @@ function Santa({ spot, motion }: { spot: SantaSpot; motion: boolean }) {
       const tw = Math.exp(-((((t + spot.id * 1.7) % 7) - 0.3) ** 2) * 18);
       lantern.current.color.setRGB(1.6 + 2.4 * tw, 1.05 + 1.4 * tw, 0.45 + 0.5 * tw);
     } else {
-      // found! a happy hop with a spin, then he keeps waving
+      // found! a happy hop with a spin and a wave, then he shrinks away
+      body.current.scale.setScalar(1 - THREE.MathUtils.smoothstep(age, GONE - 0.6, GONE));
       const hop = motion ? Math.abs(Math.sin(age * 7)) * Math.exp(-age * 1.6) * 0.5 : 0;
       body.current.position.y = hop;
       body.current.rotation.y = motion ? Math.min(age / 0.9, 1) * Math.PI * 2 : 0;

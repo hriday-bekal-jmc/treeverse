@@ -5,7 +5,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "
 import { AnimatePresence, motion } from "motion/react";
 import { Stage, Wordmark } from "./stage";
 import { buildAnchors, type Anchor, type Band, type Region } from "@/features/tree/geometry";
-import { isTouch, skipIntro, useViewer, type LightMode, type Quality } from "@/stores/viewer";
+import { isTouch, skipIntro, stick, useViewer, type LightMode, type Quality } from "@/stores/viewer";
 import { adminLogin, adminLogout, askName, asAdmin, enterAs, hangOrnament, leave, myOrnamentCount, refresh, useGame } from "@/stores/game";
 import {
   adminDeleteOrnament,
@@ -47,11 +47,6 @@ export default function Experience() {
           <Link href="/" aria-label={t.backHome} className="grid h-11 place-items-center rounded-full px-1">
             <Wordmark />
           </Link>
-          {demoEvent.isDemo && (
-            <span className="rounded-full border border-gold/30 bg-gold/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.18em] text-gold">
-              {t.placeholder}
-            </span>
-          )}
         </div>
         <div className="pointer-events-auto flex items-center gap-2">
           <AdminButton />
@@ -68,6 +63,7 @@ export default function Experience() {
       <SantaHunt />
       <SelectedCard />
       <Dock onOpenList={openList} />
+      <Joystick />
       <BranchList ref={listRef} />
       <NameGate />
     </div>
@@ -574,6 +570,52 @@ function Hint() {
         </motion.div>
       )}
     </AnimatePresence>
+  );
+}
+
+const STICK = 44; // px the knob can travel from centre
+
+/** Phones: a thumb stick (bottom left) to walk around, alongside pinch to zoom and drag to look. */
+function Joystick() {
+  const t = useT();
+  const [touch, setTouch] = useState(false);
+  const playing = useViewer((s) => s.introAt !== null);
+  const knob = useRef<HTMLSpanElement>(null);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- pointer type is browser-only (no hydration mismatch)
+  useEffect(() => setTouch(isTouch()), []);
+  useEffect(() => () => void Object.assign(stick, { x: 0, y: 0 }), []); // never keep walking after leaving the page
+  const move = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    let x = e.clientX - (r.left + r.width / 2);
+    let y = e.clientY - (r.top + r.height / 2);
+    const l = Math.hypot(x, y);
+    if (l > STICK) [x, y] = [(x * STICK) / l, (y * STICK) / l];
+    // small dead zone, so resting a thumb on it doesn't creep
+    const k = l < 6 ? 0 : 1;
+    Object.assign(stick, { x: (k * x) / STICK, y: (-k * y) / STICK });
+    if (knob.current) knob.current.style.transform = `translate(${x}px, ${y}px)`;
+  };
+  const end = () => {
+    Object.assign(stick, { x: 0, y: 0 });
+    if (knob.current) knob.current.style.transform = "";
+  };
+  if (!touch || playing) return null;
+  return (
+    <div
+      role="application"
+      aria-label={t.joystick}
+      className="glass fixed bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.75rem)] left-5 z-20 grid size-28 touch-none select-none place-items-center rounded-full"
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        move(e);
+      }}
+      onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && move(e)}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onLostPointerCapture={end}
+    >
+      <span ref={knob} className="pointer-events-none size-12 rounded-full bg-snow/80 shadow-[0_0_18px_rgb(214_236_255/0.5)]" />
+    </div>
   );
 }
 
