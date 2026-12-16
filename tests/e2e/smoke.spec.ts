@@ -159,7 +159,7 @@ test("no Reduce Motion notice when the setting is off", async ({ page }) => {
 });
 
 test("flying Santa: catch him, his present lands, it holds an omikuji", async ({ page }) => {
-  test.setTimeout(180_000); // he crosses the sky every 90 s
+  test.setTimeout(180_000); // he crosses the sky every 45 s
   await open(page, "/e/demo?debug");
   await page.getByRole("button", { name: "Just look around" }).click();
   await page.getByRole("button", { name: "Skip intro" }).click().catch(() => {});
@@ -178,9 +178,14 @@ test("flying Santa: catch him, his present lands, it holds an omikuji", async ({
     }, name);
 
   await expect.poll(() => onScreen("flying-santa"), { timeout: 120_000, intervals: [500] }).not.toBeNull();
-  const santa = (await onScreen("flying-santa"))!;
-  await page.mouse.click(santa.x, santa.y);
-  await expect(page.locator(".ho")).toBeVisible(); // "Ho Ho Ho!" in the sky
+  await expect(page.locator(".santa-hint")).toHaveText(/Tap Santa/); // nudge until he's been caught
+  // he's moving and swiftshader frames are slow under load: aim again if a click lands where he just was
+  await expect(async () => {
+    const santa = await onScreen("flying-santa");
+    if (santa) await page.mouse.click(santa.x, santa.y);
+    await expect(page.locator(".ho")).toBeVisible({ timeout: 1_000 }); // "Ho Ho Ho!" in the sky
+  }).toPass({ timeout: 10_000 });
+  await expect(page.locator(".santa-hint")).toHaveCount(0);
 
   await page.waitForTimeout(7_500); // the present parachutes down
   const gift = await onScreen("santa-gift");

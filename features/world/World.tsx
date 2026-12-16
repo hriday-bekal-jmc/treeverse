@@ -3,7 +3,7 @@
 // The world around the tree: drifted snow with glitter and footprints, a North Pole town of streets, shops,
 // Santa's workshop and a reindeer paddock that gets busier through Advent (peak 15–18 Dec), chimney smoke,
 // elves, reindeer, polar bears, Santa's flyover, low fog and close-up bokeh flakes.
-import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
@@ -1030,7 +1030,7 @@ function Bears({ village, motion }: { village: Village; motion: boolean }) {
 
 /* ───────────────────────── Santa ───────────────────────── */
 
-const SANTA = { period: 90, first: 18, duration: 15, radius: 30 };
+const SANTA = { period: 45, first: 10, duration: 15, radius: 30 };
 
 function santaGeometry() {
   const b = new Builder();
@@ -1091,7 +1091,9 @@ function Santa({ shared, motion, catchable }: { shared: Shared; motion: boolean;
   const wasFlying = useRef(false);
   const hover = useMemo(() => !isTouch(), []);
   const caughtAt = useSky((s) => s.caughtAt);
-  // ?debug (automated checks): first pass after 3 s instead of 18
+  const [overhead, setOverhead] = useState(false); // React only hears the start/end of a pass
+  const copy = useT();
+  // ?debug (automated checks): first pass after 3 s instead of 10
   const first = useMemo(() => (new URLSearchParams(window.location.search).has("debug") ? 3 : SANTA.first), []);
 
   useFrame(() => {
@@ -1099,6 +1101,7 @@ function Santa({ shared, motion, catchable }: { shared: Shared; motion: boolean;
     const phase = (t - first) % SANTA.period;
     const flying = motion && t > first && phase < SANTA.duration;
     if (flying && !wasFlying.current) sound.bells(SANTA.duration - phase);
+    if (flying !== wasFlying.current) setOverhead(flying);
     wasFlying.current = flying;
     if (!group.current) return;
     group.current.visible = flying;
@@ -1165,10 +1168,20 @@ function Santa({ shared, motion, catchable }: { shared: Shared; motion: boolean;
         )}
       </group>
       <group ref={label}>
-        {caughtAt !== null && (
+        {caughtAt !== null ? (
           <Html key={caughtAt} center pointerEvents="none" zIndexRange={[6, 0]}>
             <HoHoHo />
           </Html>
+        ) : (
+          catchable &&
+          overhead && (
+            // until he's been caught once: a small nudge that he's tappable
+            <Html center pointerEvents="none" zIndexRange={[6, 0]}>
+              <p className="santa-hint select-none whitespace-nowrap rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-[0.25em]">
+                {copy.tapSanta}
+              </p>
+            </Html>
+          )
         )}
       </group>
       <points material={trailMat} frustumCulled={false} raycast={() => null}>

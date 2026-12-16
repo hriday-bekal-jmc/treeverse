@@ -363,7 +363,7 @@ function ExploreRig({ motion }: { motion: boolean }) {
       draggingSmoothTime={touch ? 0.06 : 0.12}
       azimuthRotateSpeed={0.55}
       polarRotateSpeed={0.55}
-      dollySpeed={touch ? 1.1 : 0.6}
+      dollySpeed={touch ? 1.6 : 0.9}
       truckSpeed={1}
       dollyToCursor
       // zoom steps are a fraction of the distance to the orbit point, so they shrink as you close in. Past
@@ -371,7 +371,7 @@ function ExploreRig({ motion }: { motion: boolean }) {
       // keep that big enough that zooming in carries on at a steady pace (through the branches, to a Santa)
       // instead of crawling to a stop
       infinityDolly
-      minDistance={1.2}
+      minDistance={2}
       maxDistance={30}
       minPolarAngle={0.03 * Math.PI}
       maxPolarAngle={0.5 * Math.PI - 0.02}
