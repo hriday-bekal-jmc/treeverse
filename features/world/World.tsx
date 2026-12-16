@@ -1089,6 +1089,7 @@ function Santa({ shared, motion, catchable }: { shared: Shared; motion: boolean;
   const a = useMemo(() => new THREE.Vector3(), []);
   const b = useMemo(() => new THREE.Vector3(), []);
   const wasFlying = useRef(false);
+  const sang = useRef(-2); // the last pass with bells
   const hover = useMemo(() => !isTouch(), []);
   const caughtAt = useSky((s) => s.caughtAt);
   const [overhead, setOverhead] = useState(false); // React only hears the start/end of a pass
@@ -1100,10 +1101,13 @@ function Santa({ shared, motion, catchable }: { shared: Shared; motion: boolean;
     const t = shared.uTime.value;
     const phase = (t - first) % SANTA.period;
     const flying = motion && t > first && phase < SANTA.duration;
-    if (flying && !wasFlying.current && Math.floor((t - first) / SANTA.period) % 2 === 0) {
-      // every other pass: sleigh bells, and a carol on the music box while he's high overhead
-      sound.bells(SANTA.duration - phase);
-      if (phase < 2) sound.carol(2 - phase);
+    const pass = Math.floor((t - first) / SANTA.period);
+    if (flying && !wasFlying.current && pass - sang.current >= 2) {
+      // every other pass (starting with the first one you can hear): sleigh bells and a music-box carol
+      if (sound.bells(SANTA.duration - phase)) {
+        sang.current = pass;
+        if (phase < 2) sound.carol(2 - phase);
+      }
     }
     if (flying !== wasFlying.current) setOverhead(flying);
     wasFlying.current = flying;

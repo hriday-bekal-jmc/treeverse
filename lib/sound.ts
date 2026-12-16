@@ -1,8 +1,7 @@
 "use client";
 
-// A few quiet, synthesized sounds (no audio files): sleigh bells and a music-box carol while Santa flies past (every
-// other pass), a chime when you catch him
-// or find a hidden one, a sparkle when his present arrives, a shrine bell when an omikuji opens. Nothing loops or
+// A few gentle, synthesized sounds (no audio files): sleigh bells and a music-box carol while Santa flies past (every
+// other pass), a chime when you catch him or find a hidden one, a sparkle when his present arrives, a shrine bell when an omikuji opens. Nothing loops or
 // plays on its own before you've touched the page (browsers block that anyway), and the Sound switch in display
 // settings turns it all off.
 import { useViewer } from "@/stores/viewer";
@@ -11,23 +10,30 @@ let ctx: AudioContext | null = null;
 let out: GainNode | null = null;
 let carols = 0;
 
-/** Browsers only start audio from a tap/click: unlock on the first one. */
+/**
+ * Browsers only start audio from a tap/click. iOS doesn't count a touch *start* as one, and suspends the context again
+ * after a lock screen or a tab switch, so every tap tries until it's running. "playback" makes iPhones play it like
+ * media, through the ring/silent switch (otherwise silent mode mutes web audio entirely).
+ */
 if (typeof window !== "undefined") {
+  const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+  if (session) session.type = "playback";
   const unlock = () => {
-    ready();
-    void ctx?.resume();
+    ready(true);
+    if (ctx && ctx.state !== "running") void ctx.resume();
   };
-  window.addEventListener("pointerdown", unlock, { once: true, capture: true });
-  window.addEventListener("keydown", unlock, { once: true, capture: true });
+  for (const ev of ["pointerdown", "pointerup", "touchend", "click", "keydown"])
+    window.addEventListener(ev, unlock, { capture: true, passive: true });
 }
 
-function ready() {
+function ready(create = false) {
   if (!ctx) {
+    if (!create) return null;
     const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AC) return null;
     ctx = new AC();
     out = ctx.createGain();
-    out.gain.value = 0.5;
+    out.gain.value = 1;
     const soft = ctx.createDynamicsCompressor(); // keeps overlapping sounds from ever getting harsh
     out.connect(soft).connect(ctx.destination);
   }
@@ -96,49 +102,50 @@ export const sound = {
     const tune = TUNES[carols++ % TUNES.length];
     let at = c.currentTime + delay;
     for (const [note, beats] of tune) {
-      strike(c, at, 440 * 2 ** ((note + 12 - 69) / 12), 0.035, 1.4, BOX); // an octave up: music-box register
+      strike(c, at, 440 * 2 ** ((note + 12 - 69) / 12), 0.14, 1.4, BOX); // an octave up: music-box register
       at += beats * 0.3;
     }
   },
-  /** sleigh bells, swelling and fading as he passes (seconds) */
+  /** sleigh bells, swelling and fading as he passes (seconds); false if sound is off or not unlocked yet */
   bells(seconds: number) {
     const c = on();
-    if (!c) return;
+    if (!c) return false;
     const t0 = c.currentTime;
     for (let t = 0; t < seconds; t += 0.11 + Math.random() * 0.05) {
       const k = Math.sin((Math.PI * t) / seconds); // quiet at the edges of the sky
       if (k < 0.15) continue;
       const f = 2300 + Math.random() * 900;
-      strike(c, t0 + t, f, 0.018 * k * (0.6 + Math.random() * 0.4), 0.18, JINGLE);
+      strike(c, t0 + t, f, 0.04 * k * (0.6 + Math.random() * 0.4), 0.18, JINGLE);
     }
+    return true;
   },
   /** caught him: a bright little run up */
   caught() {
     const c = on();
     if (!c) return;
     const t0 = c.currentTime;
-    [1046.5, 1318.5, 1568, 2093].forEach((f, i) => strike(c, t0 + i * 0.075, f, 0.09, 1.1, BELL));
+    [1046.5, 1318.5, 1568, 2093].forEach((f, i) => strike(c, t0 + i * 0.075, f, 0.2, 1.1, BELL));
   },
   /** found a hidden Santa: two notes */
   found() {
     const c = on();
     if (!c) return;
     const t0 = c.currentTime;
-    strike(c, t0, 1318.5, 0.08, 0.9, BELL);
-    strike(c, t0 + 0.11, 1975.5, 0.08, 1.2, BELL);
+    strike(c, t0, 1318.5, 0.18, 0.9, BELL);
+    strike(c, t0 + 0.11, 1975.5, 0.18, 1.2, BELL);
   },
   /** the present arrives in front of you: a soft sparkle */
   landed() {
     const c = on();
     if (!c) return;
     const t0 = c.currentTime;
-    strike(c, t0, 2093, 0.04, 0.8, BELL);
-    strike(c, t0 + 0.09, 2637, 0.03, 1, BELL);
+    strike(c, t0, 2093, 0.1, 0.8, BELL);
+    strike(c, t0 + 0.09, 2637, 0.08, 1, BELL);
   },
   /** an omikuji opens: one shrine bell */
   slip() {
     const c = on();
     if (!c) return;
-    strike(c, c.currentTime, 659.3, 0.12, 2.8, BELL);
+    strike(c, c.currentTime, 659.3, 0.25, 2.8, BELL);
   },
 };
