@@ -1,6 +1,9 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+/** how far the landing leaderboard list is scrolled, 0..1 (read per frame by the hero camera; not React state) */
+export const leaderScroll = { p: 0 };
+
 export type LightMode = "frost" | "gold" | "aurora";
 export type Quality = "auto" | "high" | "low";
 export type CamRequest = { id: number; kind: "reset"; slow?: boolean } | { id: number; kind: "top" } | { id: number; kind: "focus"; anchorKey: string };

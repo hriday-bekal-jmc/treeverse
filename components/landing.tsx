@@ -8,6 +8,7 @@ import { Stage, Wordmark } from "./stage";
 import { daysUntilChristmas, demoEvent } from "@/lib/event";
 import { backendReady, leaderboard, SANTA_COUNT, type LeaderRow } from "@/lib/game";
 import { refresh } from "@/stores/game";
+import { leaderScroll } from "@/stores/viewer";
 import { useT } from "@/lib/i18n";
 import { LangToggle } from "./lang-toggle";
 
@@ -236,6 +237,7 @@ function Leaderboard() {
     return () => {
       live = false;
       clearInterval(id);
+      leaderScroll.p = 0;
     };
   }, []);
 
@@ -258,7 +260,17 @@ function Leaderboard() {
         <p className="mt-5 text-sm text-snow-dim">{t.lbEmpty}</p>
       ) : (
         // everyone, not a top 10: the list scrolls once it's long
-        <ol className="mt-5 max-h-[26rem] space-y-1.5 overflow-y-auto pr-1" tabIndex={0} aria-label={t.leaderboard}>
+        // data-lenis-prevent: the wheel scrolls this list, not the page; its scroll turns the tree behind (Scene HeroRig)
+        <ol
+          data-lenis-prevent
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            leaderScroll.p = el.scrollTop / Math.max(1, el.scrollHeight - el.clientHeight);
+          }}
+          className="mt-5 max-h-[26rem] space-y-1.5 overflow-y-auto overscroll-contain pr-1"
+          tabIndex={0}
+          aria-label={t.leaderboard}
+        >
           {rows.map((r) => (
             <li
               key={r.name}

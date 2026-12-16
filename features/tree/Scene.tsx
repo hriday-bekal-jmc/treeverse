@@ -8,7 +8,7 @@ import { ToneMappingMode } from "postprocessing";
 import { useReducedMotion } from "motion/react";
 import * as THREE from "three";
 import { Atmosphere, Tree, anchorByKey, scrollProgress } from "./Tree";
-import { effectiveTier, isTouch, stick, useViewer } from "@/stores/viewer";
+import { effectiveTier, isTouch, leaderScroll, stick, useViewer } from "@/stores/viewer";
 import { useGame } from "@/stores/game";
 import { useSky } from "@/stores/sky";
 import { introSeconds, introState } from "./intro";
@@ -271,6 +271,9 @@ function HeroRig({ motion }: { motion: boolean }) {
     tmp.lerpVectors(HERO.near.pos, HERO.far.pos, p);
     lookAt.lerpVectors(HERO.near.look, HERO.far.look, p);
     if (motion) {
+      // scrolling the leaderboard walks the camera round the tree (up to ~80°) and lifts it a little
+      tmp.applyAxisAngle(THREE.Object3D.DEFAULT_UP, leaderScroll.p * 1.4);
+      tmp.y += leaderScroll.p * 0.6;
       tmp.x += state.pointer.x * 0.35;
       tmp.y += state.pointer.y * 0.2;
     }
