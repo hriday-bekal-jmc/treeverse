@@ -28,6 +28,7 @@ export function santaSpots(): SantaSpot[] {
   if (spots) return spots;
   const v = buildVillage();
   const w = v.workshop;
+  const [fx, fz] = [Math.sin(w.rot), Math.cos(w.rot)]; // the workshop's front faces back down the street
   // beside a market stall on the lane toward the front-right
   const st = v.stalls[1] ?? v.stalls[0];
   const [sx, sz] = [st.x + Math.cos(st.rot) * 1.35, st.z - Math.sin(st.rot) * 1.35];
@@ -43,8 +44,9 @@ export function santaSpots(): SantaSpot[] {
     { id: 5, ...inTree(505, 2.3), scale: T * 0.85, where: "near the top" },
     // behind the presents at the back of the tree
     { id: 6, position: [-0.32, 0, -1.2], yaw: Math.atan2(-0.32, -1.2), scale: 0.2, where: "behind the presents" },
-    // sitting on the workshop's ridge (cabin ridge ≈ 2.2 × cell size)
-    { id: 7, position: onGround(w.x, w.z, 2.18 * w.S), yaw: w.rot, scale: town, where: "on Santa's workshop" },
+    // the hardest one: tucked behind Santa's workshop at the far end of the main street, peeking round a back
+    // corner. Not drawn from the tree (too far), and the building hides him until you walk round its side
+    { id: 7, position: onGround(w.x - fx * (w.d / 2 + 0.3) + fz * (w.w / 2 - 0.3), w.z - fz * (w.d / 2 + 0.3) - fx * (w.w / 2 - 0.3)), yaw: w.rot + Math.PI, scale: town, where: "behind Santa's workshop" },
     // out on the frozen pond, on the far side
     { id: 8, position: onGround(px + (px / away) * 1.6, pz + (pz / away) * 1.6, 0.02), yaw: facingTree(px, pz), scale: town, where: "on the pond" },
     // with the reindeer

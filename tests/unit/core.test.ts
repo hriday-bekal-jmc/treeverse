@@ -145,13 +145,20 @@ describe("Santa hunt", async () => {
       expect(Math.hypot(x, z) + s.scale * 0.35).toBeLessThan(radiusAt(mid) * 0.75);
     }
   });
-  it("town Santas are out in the town, not inside a house (except the one on the workshop roof)", () => {
+  it("town Santas are out in the town, not inside a house", () => {
     const v = buildVillage();
-    for (const s of spots.slice(7)) {
+    for (const s of spots.slice(6)) {
       const [x, , z] = s.position;
       expect(Math.hypot(x, z)).toBeGreaterThan(6);
       for (const h of v.huts) expect(Math.hypot(h.x - x, h.z - z)).toBeGreaterThan(footprint(h) * 0.6);
     }
+  });
+  it("#7 is behind the workshop (hidden from its front), outside its walls, still inside the walkable area", () => {
+    const w = buildVillage().workshop;
+    const [x, , z] = spots[6].position;
+    const along = (x - w.x) * Math.sin(w.rot) + (z - w.z) * Math.cos(w.rot); // + toward the front
+    expect(along).toBeLessThan(-w.d / 2);
+    expect(Math.max(Math.abs(x), Math.abs(z))).toBeLessThan(39); // camera bounds are ±40
   });
 });
 

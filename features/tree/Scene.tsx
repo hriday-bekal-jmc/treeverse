@@ -125,10 +125,10 @@ export default function Scene({ mode, active, revealed, onBoot, onLost }: Props)
 
 /** `?debug` on the URL: what this device is running, for working out why one phone struggles. */
 function Stats({ out, town }: { out: React.RefObject<HTMLPreElement | null>; town: boolean }) {
-  const { gl, size, camera, scene } = useThree();
+  const { gl, size, camera, scene, controls } = useThree();
   const frames = useRef<number[]>([]);
   // for automated checks: where things are on screen (debug pages only)
-  useEffect(() => void ((window as unknown as { __tv: unknown }).__tv = { scene, camera }), [scene, camera]);
+  useEffect(() => void ((window as unknown as { __tv: unknown }).__tv = { scene, camera, controls }), [scene, camera, controls]);
   const wrote = useRef(0);
   const gpu = useMemo(() => {
     const ctx = gl.getContext();
