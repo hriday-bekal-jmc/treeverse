@@ -5,7 +5,7 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { GameError, MESSAGE_MAX, ORNAMENT_LIMIT } from "./game";
+import { GameError, MESSAGE_MAX, ORNAMENT_LIMIT, type OmikujiRank } from "./game";
 
 export type Lang = "ja" | "en";
 
@@ -100,7 +100,22 @@ const en = {
     ["Right-drag", "Move"],
     ["Click", "Pick a branch or a Santa"],
   ] as [string, string][],
-  hintSantas: "Ten Santas are hiding in the tree and around the town.",
+  hintSantas: "Ten Santas are hiding in the tree and around the town, and one flies across the sky: try to catch him.",
+  hoho: "Ho Ho Ho!",
+  merry: "Merry Christmas",
+  sound: "Sound effects",
+  golden: "Golden Santa: caught the flying Santa",
+  goldenCaught: "⭐ You caught the flying Santa! Golden Santa",
+  omikuji: "Omikuji",
+  omikujiFrom: "From Santa’s present",
+  omikujiThanks: "Thank you",
+  ranks: {
+    daikichi: ["大吉", "Great blessing"],
+    chukichi: ["中吉", "Middle blessing"],
+    shokichi: ["小吉", "Small blessing"],
+    kichi: ["吉", "Blessing"],
+    suekichi: ["末吉", "Blessing to come"],
+  } as Record<OmikujiRank, [string, string]>,
   noWebGLTitle: "The 2D tree",
   noWebGLBody: "3D isn’t available on this device, so here’s the same tree as a list. Everything works the same way.",
   openBranchList: "Open branch list",
@@ -241,7 +256,22 @@ const ja: Dict = {
     ["右ドラッグ", "移動"],
     ["クリック", "枝やサンタを選ぶ"],
   ],
-  hintSantas: "ツリーと町に10人のサンタが隠れています。",
+  hintSantas: "ツリーと町に10人のサンタが隠れています。空を飛ぶサンタも捕まえてみて。",
+  hoho: "ホッホッホー！",
+  merry: "メリークリスマス",
+  sound: "効果音",
+  golden: "ゴールデンサンタ：空飛ぶサンタを捕まえた",
+  goldenCaught: "⭐ 空飛ぶサンタを捕まえた！ゴールデンサンタ",
+  omikuji: "おみくじ",
+  omikujiFrom: "サンタのプレゼントから",
+  omikujiThanks: "ありがとう",
+  ranks: {
+    daikichi: ["大吉", "だいきち"],
+    chukichi: ["中吉", "ちゅうきち"],
+    shokichi: ["小吉", "しょうきち"],
+    kichi: ["吉", "きち"],
+    suekichi: ["末吉", "すえきち"],
+  },
   noWebGLTitle: "2Dのツリー",
   noWebGLBody: "この端末では3Dが使えないため、同じツリーを一覧で表示しています。機能はすべて同じです。",
   openBranchList: "枝の一覧を開く",

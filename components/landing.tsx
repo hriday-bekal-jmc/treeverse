@@ -264,7 +264,14 @@ function Leaderboard() {
               className={`flex items-center gap-3 rounded-2xl px-3 py-2.5 ${r.rank === 1 ? "bg-gold/15 text-snow" : "bg-snow/[0.04]"}`}
             >
               <span className={`w-6 text-center font-mono text-sm ${r.rank <= 3 ? "text-gold" : "text-snow-dim"}`}>{r.rank}</span>
-              <span className="min-w-0 flex-1 truncate">{r.name}</span>
+              <span className="min-w-0 flex-1 truncate">
+                {r.name}
+                {r.golden && (
+                  <span title={t.golden} aria-label={t.golden} className="ml-1.5">
+                    ⭐
+                  </span>
+                )}
+              </span>
               <span className="font-mono text-sm tabular-nums">
                 {r.found}
                 <span className="text-snow-dim">/{SANTA_COUNT}</span> {r.found >= SANTA_COUNT ? "🏆" : "🎅"}

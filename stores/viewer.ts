@@ -11,6 +11,8 @@ type Viewer = {
   lights: LightMode;
   quality: Quality;
   globe: boolean;
+  /** quiet sound effects (lib/sound.ts) */
+  sound: boolean;
   // ephemeral
   tier: "high" | "low";
   showAnchors: boolean;
@@ -35,6 +37,7 @@ export const useViewer = create<Viewer>()(
       lights: "frost",
       quality: "auto",
       globe: false,
+      sound: true,
       tier: "high",
       showAnchors: false,
       help: false,
@@ -48,7 +51,7 @@ export const useViewer = create<Viewer>()(
     }),
     {
       name: "tv:view:v2", // v1 had warm/festive light modes
-      partialize: (s) => ({ snow: s.snow, lights: s.lights, quality: s.quality, globe: s.globe }),
+      partialize: (s) => ({ snow: s.snow, lights: s.lights, quality: s.quality, globe: s.globe, sound: s.sound }),
     },
   ),
 );

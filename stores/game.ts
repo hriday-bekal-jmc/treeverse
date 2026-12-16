@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import * as api from "@/lib/game";
+import { sound } from "@/lib/sound";
 
 type Game = {
   player: api.Player | null;
@@ -16,10 +17,14 @@ type Game = {
   adminCode: string | null;
   /** chose "Just look around": the name box stays closed until they ask to play (never saved) */
   guest: boolean;
+  /** caught the flying Santa (from the server) */
+  golden: boolean;
+  /** performance.now() when the Golden Santa was just earned here (for the toast) */
+  justGolden: number | null;
 };
 
 export const useGame = create<Game>()(
-  persist(() => ({ player: null, found: [], ornaments: {}, justFound: null, adminCode: null, guest: false }) as Game, {
+  persist(() => ({ player: null, found: [], ornaments: {}, justFound: null, adminCode: null, guest: false, golden: false, justGolden: null }) as Game, {
     name: "tv:player",
     // only the pointer to your account lives on the device; finds and ornaments always come from the server
     partialize: (s) => ({ player: s.player }),
@@ -28,7 +33,7 @@ export const useGame = create<Game>()(
 
 export async function enterAs(name: string) {
   const p = await api.enter(name);
-  useGame.setState({ player: { id: p.id, name: p.name }, found: [] });
+  useGame.setState({ player: { id: p.id, name: p.name }, found: [], golden: false });
   await refresh();
   return p;
 }
@@ -37,21 +42,22 @@ export async function enterAs(name: string) {
 export const askName = () => useGame.setState({ guest: false });
 
 export function leave() {
-  useGame.setState({ player: null, found: [] });
+  useGame.setState({ player: null, found: [], golden: false });
 }
 
 /** Pull finds + ornaments. Quietly keeps the last good state if the network blips. */
 export async function refresh() {
   const { player } = useGame.getState();
   try {
-    const [found, list, exists] = await Promise.all([
+    const [found, list, exists, golden] = await Promise.all([
       player ? api.myFinds(player.id) : Promise.resolve([]),
       api.allOrnaments(),
       player ? api.playerExists(player.id) : Promise.resolve(true),
+      player ? api.hasGolden(player.id) : Promise.resolve(false),
     ]);
     // an admin removed this player: forget them here so the name box comes back
     if (!exists && useGame.getState().player?.id === player?.id) leave();
-    useGame.setState({ found: exists ? found : [], ornaments: Object.fromEntries(list.map((o) => [o.anchor_key, o])) });
+    useGame.setState({ found: exists ? found : [], golden: exists && golden, ornaments: Object.fromEntries(list.map((o) => [o.anchor_key, o])) });
   } catch (e) {
     if (e instanceof api.GameError && e.code === "offline") return;
     console.warn("refresh failed", e);
@@ -65,11 +71,25 @@ export async function foundSanta(santa: number) {
   if (found.includes(santa)) return;
   // show it straight away; the server is the record
   useGame.setState({ found: [...found, santa], justFound: { santa, at: performance.now() } });
+  sound.found();
   try {
     await api.findSanta(player.id, santa);
   } catch (e) {
     useGame.setState((s) => ({ found: s.found.filter((n) => n !== santa), justFound: null }));
     throw e;
+  }
+}
+
+/** Caught the flying Santa: a Golden Santa, once. Guests get the show and the present, not the star. */
+export async function catchGolden() {
+  const { player, golden } = useGame.getState();
+  if (!player || golden || !api.backendReady) return;
+  useGame.setState({ golden: true, justGolden: performance.now() });
+  try {
+    await api.catchGoldenSanta(player.id);
+  } catch (e) {
+    useGame.setState({ golden: false, justGolden: null });
+    console.warn(e);
   }
 }
 

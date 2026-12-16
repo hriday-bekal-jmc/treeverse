@@ -17,7 +17,20 @@ function db() {
 export type Player = { id: string; name: string };
 export type OrnamentKind = "bauble" | "star" | "bell";
 export type Ornament = { anchor_key: string; kind: OrnamentKind; color: string; message: string; created_at: string; player_id: string; name: string };
-export type LeaderRow = { name: string; found: number; reached_at: string; rank: number };
+export type LeaderRow = { name: string; found: number; reached_at: string; rank: number; golden: boolean };
+export type OmikujiRank = "daikichi" | "chukichi" | "shokichi" | "kichi" | "suekichi";
+export const OMIKUJI_RANKS: OmikujiRank[] = ["daikichi", "chukichi", "shokichi", "kichi", "suekichi"];
+export type Omikuji = { id: number; rank: OmikujiRank; text_ja: string; text_en: string | null };
+export const OMIKUJI_MAX = 160;
+
+/** Used when the game server isn't connected or has no slips (same as the ones the migration seeds). */
+export const DEFAULT_OMIKUJI: Omikuji[] = [
+  { id: -1, rank: "daikichi", text_ja: "金曜日、受信トレイが空っぽになるでしょう。", text_en: "Your inbox will be empty by Friday." },
+  { id: -2, rank: "chukichi", text_ja: "誰かがオフィスにお菓子を持ってきてくれます。", text_en: "Someone will bring snacks to the office." },
+  { id: -3, rank: "chukichi", text_ja: "次の会議は5分早く終わります。", text_en: "Your next meeting ends five minutes early." },
+  { id: -4, rank: "shokichi", text_ja: "デプロイは一発で通ります。たぶん。", text_en: "Your next deploy passes first time. Probably." },
+  { id: -5, rank: "kichi", text_ja: "温かい飲み物が、いつもより美味しく感じられる一日です。", text_en: "A day when warm drinks taste better than usual." },
+];
 
 export const SANTA_COUNT = 10;
 export const ORNAMENT_LIMIT = 3;
@@ -34,6 +47,7 @@ const MESSAGES: Record<string, string> = {
   santa_invalid: "That isn't one of the Santas.",
   name_reserved: "That name is reserved.",
   admin_denied: "Wrong passcode, or too many tries (wait 15 minutes).",
+  omikuji_invalid: `A slip needs a rank and Japanese text (up to ${OMIKUJI_MAX} characters).`,
 };
 
 export class GameError extends Error {
@@ -61,6 +75,13 @@ export const myFinds = async (player: string) =>
 export const playerExists = async (player: string) =>
   (await call<{ id: string }[]>(db().from("players").select("id").eq("id", player))).length > 0;
 
+export const catchGoldenSanta = (player: string) => call<boolean>(db().rpc("catch_golden_santa", { p_player: player }));
+
+export const hasGolden = async (player: string) =>
+  (await call<{ player_id: string }[]>(db().from("golden_santa").select("player_id").eq("player_id", player))).length > 0;
+
+export const omikujiList = () => call<Omikuji[]>(db().from("omikuji").select("id, rank, text_ja, text_en").order("id"));
+
 export const allOrnaments = () => call<Ornament[]>(db().from("tree_ornaments").select("*"));
 
 export const leaderboard = (limit = 10) =>
@@ -71,7 +92,7 @@ export const leaderboard = (limit = 10) =>
 /** Typing this name opens the admin passcode prompt; the passcode, not the name, grants admin. */
 export const isAdminName = (name: string) => name.replace(/\s+/g, "").toLowerCase() === "hridaybekaladmin";
 
-export type AdminPlayer = { id: string; name: string; created_at: string; found: number; ornaments: number };
+export type AdminPlayer = { id: string; name: string; created_at: string; found: number; ornaments: number; golden: boolean };
 
 async function admin<T = true>(fn: string, args: Record<string, unknown>): Promise<T> {
   const r = await call<{ ok?: T; error?: string }>(db().rpc(fn, args));
@@ -85,3 +106,7 @@ export const adminDeleteOrnament = (code: string, anchor: string) => admin("admi
 /** player null = everyone */
 export const adminResetFinds = (code: string, player: string | null) => admin("admin_reset_finds", { p_code: code, p_player: player });
 export const adminDeletePlayer = (code: string, player: string) => admin("admin_delete_player", { p_code: code, p_player: player });
+/** id null = new slip; text_en optional (blank = show the Japanese) */
+export const adminSaveOmikuji = (code: string, o: { id: number | null; rank: OmikujiRank; text_ja: string; text_en: string }) =>
+  admin("admin_save_omikuji", { p_code: code, p_id: o.id, p_rank: o.rank, p_ja: o.text_ja, p_en: o.text_en });
+export const adminDeleteOmikuji = (code: string, id: number) => admin("admin_delete_omikuji", { p_code: code, p_id: id });

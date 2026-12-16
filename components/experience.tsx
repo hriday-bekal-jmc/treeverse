@@ -8,11 +8,18 @@ import { buildAnchors, type Anchor, type Band, type Region } from "@/features/tr
 import { isTouch, skipIntro, stick, useViewer, type LightMode, type Quality } from "@/stores/viewer";
 import { adminLogin, adminLogout, askName, asAdmin, enterAs, hangOrnament, leave, myOrnamentCount, refresh, useGame } from "@/stores/game";
 import {
+  adminDeleteOmikuji,
   adminDeleteOrnament,
   adminDeletePlayer,
   adminPlayers,
   adminResetFinds,
+  adminSaveOmikuji,
   backendReady,
+  OMIKUJI_MAX,
+  OMIKUJI_RANKS,
+  omikujiList,
+  type Omikuji,
+  type OmikujiRank,
   isAdminName,
   MESSAGE_MAX,
   ORNAMENT_LIMIT,
@@ -24,6 +31,7 @@ import {
 import { Frost } from "./frost";
 import { adventDay, demoEvent } from "@/lib/event";
 import { errorCode, errorText, useLang, useT } from "@/lib/i18n";
+import { closeSlip, useSky } from "@/stores/sky";
 import { LangToggle } from "./lang-toggle";
 
 // Same deterministic manifest the scene uses; keeps three.js out of this bundle.
@@ -66,6 +74,7 @@ export default function Experience() {
       <Joystick />
       <BranchList ref={listRef} />
       <NameGate />
+      <OmikujiSlip />
     </div>
   );
 }
@@ -160,6 +169,9 @@ function SettingsButton() {
 
         <Row label={t.snowfall}>
           <Switch label={t.snowfall} on={s.snow} onChange={(v) => s.set({ snow: v })} />
+        </Row>
+        <Row label={t.sound}>
+          <Switch label={t.sound} on={s.sound} onChange={(v) => s.set({ sound: v })} />
         </Row>
         <Row label={t.snowGlobe}>
           <Switch
@@ -453,6 +465,8 @@ function SantaHunt() {
   const found = useGame((s) => s.found.length);
   const just = useGame((s) => s.justFound);
   const guest = useGame((s) => s.guest);
+  const golden = useGame((s) => s.golden);
+  const justGolden = useGame((s) => s.justGolden);
   const t = useT();
   const [cheer, setCheer] = useState<number | null>(null);
   useEffect(() => {
@@ -462,6 +476,13 @@ function SantaHunt() {
     const t = setTimeout(() => setCheer(null), 3500);
     return () => clearTimeout(t);
   }, [just]);
+  useEffect(() => {
+    if (!justGolden) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- same toast, for the Golden Santa
+    setCheer(-1);
+    const t = setTimeout(() => setCheer(null), 4500);
+    return () => clearTimeout(t);
+  }, [justGolden]);
   if (playing) return null;
   if (!player)
     return backendReady && guest ? (
@@ -478,6 +499,11 @@ function SantaHunt() {
     <>
       <p className="pointer-events-none fixed right-4 top-[calc(max(1rem,env(safe-area-inset-top))+3.75rem)] z-20 font-mono text-[10px] uppercase tracking-[0.2em] text-snow-dim sm:right-6">
         {t.santasFound(found, SANTA_COUNT)}
+        {golden && (
+          <span title={t.golden} aria-label={t.golden} className="ml-1.5">
+            ⭐
+          </span>
+        )}
       </p>
       <AnimatePresence>
         {cheer !== null && (
@@ -490,7 +516,7 @@ function SantaHunt() {
             transition={{ duration: 0.7, ease: EASE }}
             className="glass fixed left-1/2 top-24 z-30 -translate-x-1/2 whitespace-nowrap rounded-full px-5 py-2.5 text-sm text-snow"
           >
-            {all ? t.foundAll : <>{t.foundOne} <span className="text-snow-dim">{t.ofN(found, SANTA_COUNT)}</span></>}
+            {cheer === -1 ? t.goldenCaught : all ? t.foundAll : <>{t.foundOne} <span className="text-snow-dim">{t.ofN(found, SANTA_COUNT)}</span></>}
           </motion.p>
         )}
       </AnimatePresence>
@@ -631,6 +657,73 @@ function HelpButton() {
     >
       ?
     </button>
+  );
+}
+
+/** The omikuji from the flying Santa's present: a paper slip that unrolls, with its fortune brushed in red. */
+function OmikujiSlip() {
+  const t = useT();
+  const lang = useLang((s) => s.lang);
+  const slip = useSky((s) => s.slip);
+  useEffect(() => {
+    if (!slip) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && closeSlip();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [slip]);
+  const [kanji, sub] = slip ? t.ranks[slip.rank] : ["", ""];
+  return (
+    <AnimatePresence>
+      {slip && (
+        <motion.div
+          key={slip.id}
+          className="fixed inset-0 z-50 grid place-items-center bg-night/55 p-6 backdrop-blur-sm"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={(e) => e.target === e.currentTarget && closeSlip()}
+        >
+          <motion.section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="slip-rank"
+            initial={{ clipPath: "inset(0 0 100% 0)", y: -10 }}
+            animate={{ clipPath: "inset(0 0 0% 0)", y: 0 }}
+            exit={{ opacity: 0, y: 10 }}
+            transition={{ duration: 0.9, ease: EASE }}
+            className="omikuji relative w-[min(86vw,20rem)] rounded-sm px-7 pb-7 pt-6 text-center text-[#2a1a14]"
+          >
+            <p className="font-mono text-[10px] uppercase tracking-[0.35em] text-[#b3262e]">{t.omikuji}</p>
+            <p className="mt-1 text-[11px] text-[#7a5a48]">{t.omikujiFrom}</p>
+            <motion.h2
+              id="slip-rank"
+              initial={{ scale: 1.6, opacity: 0, rotate: -6 }}
+              animate={{ scale: 1, opacity: 1, rotate: 0 }}
+              transition={{ delay: 0.55, type: "spring", stiffness: 260, damping: 14 }}
+              className="mt-4 font-serif text-[4.5rem] font-bold leading-none text-[#b3262e]"
+            >
+              {kanji}
+            </motion.h2>
+            <p className="mt-2 text-xs tracking-[0.2em] text-[#7a5a48]">{sub}</p>
+            <p aria-hidden className="mt-4 text-[#b3262e]/60">
+              ✦ ── ✦ ── ✦
+            </p>
+            <p className="mt-4 text-[15px] leading-relaxed">{(lang === "en" && slip.text_en) || slip.text_ja}</p>
+            <span aria-hidden className="omikuji-stamp absolute bottom-16 right-4 grid size-11 place-items-center rounded-full font-serif text-lg">
+              雪
+            </span>
+            <button
+              type="button"
+              autoFocus
+              onClick={closeSlip}
+              className="mt-6 h-11 w-full rounded-full bg-[#b3262e] text-sm font-medium text-[#fff6ea] active:scale-[0.98]"
+            >
+              {t.omikujiThanks}
+            </button>
+          </motion.section>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -980,6 +1073,101 @@ function AdminButton() {
   );
 }
 
+/** The omikuji slips in the flying Santa's presents: add, edit, remove. */
+function AdminOmikuji({ onError }: { onError: (m: string | null) => void }) {
+  const [slips, setSlips] = useState<Omikuji[] | null>(null);
+  const [added, setAdded] = useState(0); // remounts the blank "new slip" row after each add
+  const load = () => omikujiList().then(setSlips, (e: Error) => onError(e.message));
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the panel mounts
+  }, []);
+  const save = (o: { id: number | null; rank: OmikujiRank; text_ja: string; text_en: string }) =>
+    asAdmin((c) => adminSaveOmikuji(c, o)).then(
+      () => (onError(null), o.id === null && setAdded((n) => n + 1), load()),
+      (e: Error) => onError(e.message),
+    );
+  const remove = (o: Omikuji) =>
+    confirm(`Delete this slip? “${o.text_ja}”`) &&
+    asAdmin((c) => adminDeleteOmikuji(c, o.id)).then(load, (e: Error) => onError(e.message));
+  return (
+    <section className="mt-6">
+      <h3 className="font-mono text-[10px] uppercase tracking-[0.22em] text-snow-dim">Omikuji slips · {slips?.length ?? "…"}</h3>
+      <p className="mt-1 text-xs text-snow-dim">
+        One is drawn at random when someone opens the flying Santa’s present. English is optional (blank shows the Japanese).
+        {slips?.length === 0 && " With no slips, a built-in set is used."}
+      </p>
+      <ul className="mt-3 divide-y divide-snow/10">
+        {slips?.map((o) => (
+          <li key={o.id} className="py-3">
+            <SlipEditor slip={o} onSave={save} onDelete={() => remove(o)} />
+          </li>
+        ))}
+        <li className="py-3">
+          <SlipEditor key={added} slip={null} onSave={save} />
+        </li>
+      </ul>
+    </section>
+  );
+}
+
+function SlipEditor({
+  slip,
+  onSave,
+  onDelete,
+}: {
+  slip: Omikuji | null;
+  onSave: (o: { id: number | null; rank: OmikujiRank; text_ja: string; text_en: string }) => Promise<unknown>;
+  onDelete?: () => void;
+}) {
+  const [rank, setRank] = useState<OmikujiRank>(slip?.rank ?? "daikichi");
+  const [ja, setJa] = useState(slip?.text_ja ?? "");
+  const [en, setEn] = useState(slip?.text_en ?? "");
+  const [busy, setBusy] = useState(false);
+  const changed = !slip || rank !== slip.rank || ja !== slip.text_ja || en !== (slip.text_en ?? "");
+  const field = "w-full rounded-xl border border-snow/15 bg-night/40 px-3 py-2 text-sm text-snow placeholder:text-snow-dim/60";
+  return (
+    <form
+      className="grid gap-2 sm:grid-cols-[7rem_1fr]"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setBusy(true);
+        void onSave({ id: slip?.id ?? null, rank, text_ja: ja, text_en: en }).finally(() => setBusy(false));
+      }}
+    >
+      <select aria-label="Rank" value={rank} onChange={(e) => setRank(e.target.value as OmikujiRank)} className={field}>
+        {OMIKUJI_RANKS.map((r) => (
+          <option key={r} value={r}>
+            {RANK_LABEL[r]}
+          </option>
+        ))}
+      </select>
+      <div className="grid gap-2">
+        <textarea aria-label="Japanese text" required maxLength={OMIKUJI_MAX} rows={2} value={ja} onChange={(e) => setJa(e.target.value)} placeholder={slip ? "" : "New slip (Japanese)"} className={field} />
+        <textarea aria-label="English text (optional)" maxLength={OMIKUJI_MAX} rows={2} value={en} onChange={(e) => setEn(e.target.value)} placeholder="English (optional)" className={field} />
+        <div className="flex justify-end gap-2">
+          {onDelete && (
+            <button type="button" onClick={onDelete} className="h-9 rounded-full border border-[#ff9c9c]/40 px-3 text-xs text-[#ffb4b4] hover:bg-[#ff9c9c]/10">
+              Delete
+            </button>
+          )}
+          <button type="submit" disabled={busy || !changed || !ja.trim()} className="h-9 rounded-full bg-snow px-4 text-xs font-medium text-night disabled:opacity-40">
+            {slip ? "Save" : "Add slip"}
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
+const RANK_LABEL: Record<OmikujiRank, string> = {
+  daikichi: "大吉 Great",
+  chukichi: "中吉 Middle",
+  shokichi: "小吉 Small",
+  kichi: "吉 Blessing",
+  suekichi: "末吉 To come",
+};
+
 /** Everyone's progress and every ornament, with the tools to fix things. Each action is confirmed first. */
 function AdminPanel({ dialog }: { dialog: React.RefObject<HTMLDialogElement | null> }) {
   const [players, setPlayers] = useState<AdminPlayer[] | null>(null);
@@ -1040,11 +1228,11 @@ function AdminPanel({ dialog }: { dialog: React.RefObject<HTMLDialogElement | nu
               <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
                 <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
                 <span className="font-mono text-xs text-snow-dim">
-                  🎅 {p.found}/{SANTA_COUNT} · 🎄 {p.ornaments} · {new Date(p.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                  🎅 {p.found}/{SANTA_COUNT}{p.golden ? " ⭐" : ""} · 🎄 {p.ornaments} · {new Date(p.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
                 </span>
                 <button
                   type="button"
-                  disabled={p.found === 0}
+                  disabled={p.found === 0 && !p.golden}
                   onClick={() => act(`Reset ${p.name}'s Santa finds?`, (c) => adminResetFinds(c, p.id))}
                   className="h-9 rounded-full border border-snow/20 px-3 text-xs hover:bg-snow/10 disabled:opacity-40"
                 >
@@ -1086,6 +1274,8 @@ function AdminPanel({ dialog }: { dialog: React.RefObject<HTMLDialogElement | nu
             ))}
           </ul>
         </section>
+
+        <AdminOmikuji onError={setError} />
       </div>
     </dialog>
   );

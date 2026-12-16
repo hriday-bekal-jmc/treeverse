@@ -158,6 +158,40 @@ test("no Reduce Motion notice when the setting is off", async ({ page }) => {
   await expect(page.getByRole("note")).toHaveCount(0);
 });
 
+test("flying Santa: catch him, his present lands, it holds an omikuji", async ({ page }) => {
+  test.setTimeout(180_000); // he crosses the sky every 90 s
+  await open(page, "/e/demo?debug");
+  await page.getByRole("button", { name: "Just look around" }).click();
+  await page.getByRole("button", { name: "Skip intro" }).click().catch(() => {});
+  // where a named object is on screen (the ?debug page exposes the scene), or null if hidden/off-screen
+  const onScreen = (name: string) =>
+    page.evaluate((name) => {
+      type V = { x: number; y: number; z: number; project(c: unknown): V };
+      type O = { visible: boolean; position: { y: number }; getWorldPosition(v: V): V };
+      const tv = (window as unknown as { __tv?: { scene: { getObjectByName(n: string): O | undefined }; camera: unknown } }).__tv;
+      const o = tv?.scene.getObjectByName(name);
+      if (!tv || !o?.visible || o.position.y < -100) return null;
+      const v = o.getWorldPosition(new (o.position.constructor as new () => V)()).project(tv.camera);
+      if (v.z > 1 || Math.abs(v.x) > 0.9 || Math.abs(v.y) > 0.9) return null;
+      const c = [...document.querySelectorAll("canvas")].find((el) => el.offsetParent !== null)!.getBoundingClientRect();
+      return { x: c.left + ((v.x + 1) / 2) * c.width, y: c.top + ((1 - v.y) / 2) * c.height };
+    }, name);
+
+  await expect.poll(() => onScreen("flying-santa"), { timeout: 120_000, intervals: [500] }).not.toBeNull();
+  const santa = (await onScreen("flying-santa"))!;
+  await page.mouse.click(santa.x, santa.y);
+  await expect(page.locator(".ho")).toBeVisible(); // "Ho Ho Ho!" in the sky
+
+  await page.waitForTimeout(7_500); // the present parachutes down
+  const gift = await onScreen("santa-gift");
+  expect(gift).not.toBeNull();
+  await page.mouse.click(gift!.x, gift!.y - 8);
+  const slip = page.getByRole("dialog", { name: /^(大吉|中吉|小吉|吉|末吉)$/ });
+  await expect(slip).toBeVisible();
+  await slip.getByRole("button", { name: "Thank you" }).click();
+  await expect(slip).toBeHidden();
+});
+
 test("snow globe toggle reveals shake", async ({ page }) => {
   await open(page, "/e/demo");
   await page.getByRole("button", { name: "Just look around" }).click();

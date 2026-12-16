@@ -9,6 +9,7 @@ import { useReducedMotion } from "motion/react";
 import * as THREE from "three";
 import { Atmosphere, Tree, anchorByKey, scrollProgress } from "./Tree";
 import { effectiveTier, isTouch, stick, useViewer } from "@/stores/viewer";
+import { useSky } from "@/stores/sky";
 import { introSeconds, introState } from "./intro";
 import { World } from "@/features/world/World";
 import { HiddenSantas } from "./HiddenSantas";
@@ -124,8 +125,10 @@ export default function Scene({ mode, active, revealed, onBoot, onLost }: Props)
 
 /** `?debug` on the URL: what this device is running, for working out why one phone struggles. */
 function Stats({ out, town }: { out: React.RefObject<HTMLPreElement | null>; town: boolean }) {
-  const { gl, size, camera } = useThree();
+  const { gl, size, camera, scene } = useThree();
   const frames = useRef<number[]>([]);
+  // for automated checks: where things are on screen (debug pages only)
+  useEffect(() => void ((window as unknown as { __tv: unknown }).__tv = { scene, camera }), [scene, camera]);
   const wrote = useRef(0);
   const gpu = useMemo(() => {
     const ctx = gl.getContext();
@@ -346,7 +349,9 @@ function ExploreRig({ motion }: { motion: boolean }) {
     idle.current += dt;
     // gentle turntable when nobody is touching it; eases in so it never jerks
     const k = Math.min(1, Math.max(0, (idle.current - IDLE_SPIN) / 3));
-    if (k > 0 && useViewer.getState().introAt === null) c.azimuthAngle += dt * 0.06 * k;
+    // (held while the flying Santa's present is on its way to you, so it stays in view)
+    if (useSky.getState().gift) idle.current = 0;
+    else if (k > 0 && useViewer.getState().introAt === null) c.azimuthAngle += dt * 0.06 * k;
   });
 
   return (

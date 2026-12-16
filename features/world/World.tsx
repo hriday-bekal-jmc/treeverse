@@ -5,12 +5,16 @@
 // elves, reindeer, polar bears, Santa's flyover, low fog and close-up bokeh flakes.
 import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
+import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { ADDITIVE, useGeometry, useShader } from "@/features/tree/Tree";
 import { introSeconds, introState } from "@/features/tree/intro";
 import { rng } from "@/features/tree/geometry";
-import { useViewer } from "@/stores/viewer";
+import { isTouch, useViewer } from "@/stores/viewer";
+import { GIFT_FALL, catchSanta, openGift, useSky } from "@/stores/sky";
+import { sound } from "@/lib/sound";
+import { useT } from "@/lib/i18n";
 import { adventDay, demoEvent } from "@/lib/event";
 import * as W from "./shaders";
 import { KitBuilder, buildOnce, useKit, type KitName } from "./kit";
@@ -42,13 +46,13 @@ const SNOW = "#f3f7fd";
 const BULBS = ["#ffd59a", "#ff6b6b", "#8fd3ff", "#9df0b0", "#e8c27a"];
 
 type U = { value: number };
-type Shared = { uTime: U; uScale: U; uLit: U; uVillage: U };
+type Shared = { uTime: U; uScale: U; uLit: U; uVillage: U; uWave: U };
 
 export function World({ mode, motion, low, town, revealed, onReady }: { mode: "hero" | "explore"; motion: boolean; low: boolean; town: boolean; revealed: boolean; onReady: () => void }) {
   const village = useMemo(() => (VILLAGE ??= buildVillage()), []);
   const act = useMemo(() => activity(adventDay(new Date(), demoEvent.timezone)), []);
   const shared = useMemo<Shared>(
-    () => ({ uTime: { value: 0 }, uScale: { value: 1 }, uLit: { value: 1 }, uVillage: { value: 0.25 + 0.75 * act } }),
+    () => ({ uTime: { value: 0 }, uScale: { value: 1 }, uLit: { value: 1 }, uVillage: { value: 0.25 + 0.75 * act }, uWave: { value: 0 } }),
     [act],
   );
   const scene = useThree((s) => s.scene);
@@ -70,6 +74,10 @@ export function World({ mode, motion, low, town, revealed, onReady }: { mode: "h
     shared.uScale.value = (state.size.height * state.viewport.dpr * 0.5) / Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2);
     const lit = mode === "explore" ? introState(introSeconds(useViewer.getState().introAt, performance.now())).lit : 1;
     shared.uLit.value = 0.15 + 0.85 * lit;
+    // the town's light show runs while the flying Santa's present falls
+    const gift = useSky.getState().gift;
+    const age = gift ? (performance.now() - gift.at) / 1000 : 0;
+    shared.uWave.value = gift && age < GIFT_FALL ? Math.max(age, 0.001) : 0;
   });
 
   return (
@@ -91,7 +99,8 @@ export function World({ mode, motion, low, town, revealed, onReady }: { mode: "h
             </FadeIn>
           </Suspense>
       </Optional>}
-      <Santa shared={shared} motion={motion} />
+      <Santa shared={shared} motion={motion} catchable={mode === "explore"} />
+      {mode === "explore" && <Gift />}
       <Fog shared={shared} layers={low ? 1 : 3} />
       {motion && !low && <Bokeh shared={shared} />}
       <TreeShadow />
@@ -522,9 +531,9 @@ function Town({ village, shared, low }: { village: Village; shared: Shared; low:
 
   const solidMat = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), []);
   useEffect(() => () => solidMat.dispose(), [solidMat]);
-  const winU = useMemo(() => ({ uLit: shared.uVillage }), [shared]);
+  const winU = useMemo(() => ({ uLit: shared.uVillage, uWave: shared.uWave }), [shared]);
   const winMat = useShader(W.windows, winU, { toneMapped: false });
-  const glowU = useMemo(() => ({ uLit: shared.uVillage, uScale: shared.uScale }), [shared]);
+  const glowU = useMemo(() => ({ uLit: shared.uVillage, uScale: shared.uScale, uWave: shared.uWave }), [shared]);
   const glowMat = useShader(W.glows, glowU, { ...ADDITIVE, vertexColors: true });
   return (
     <>
@@ -1062,31 +1071,54 @@ function santaAt(phase: number, out: THREE.Vector3) {
   return out.set(Math.cos(az) * SANTA.radius, 7.7 + 0.5 * Math.sin(Math.PI * p) + 0.15 * Math.sin(phase * 2.1), Math.sin(az) * SANTA.radius);
 }
 
-function Santa({ shared, motion }: { shared: Shared; motion: boolean }) {
+/**
+ * Santa's flyover. Catch him (tap the sleigh) and he loops the loop, Rudolph's nose flashes, his trail turns to a
+ * rainbow, "Ho Ho Ho!" writes itself in the sky, and he drops a present (Gift) for you.
+ */
+function Santa({ shared, motion, catchable }: { shared: Shared; motion: boolean; catchable: boolean }) {
   const group = useRef<THREE.Group>(null);
+  const label = useRef<THREE.Group>(null);
   const geo = useGeometry(santaGeometry);
   const N = 70;
   const trail = useMemo(() => ({ pos: new Float32Array(N * 3), age: Float32Array.from({ length: N }, (_, i) => i / N) }), []);
   const trailGeo = useRef<THREE.BufferGeometry>(null);
-  const u = useMemo(() => ({ uScale: shared.uScale, uOn: { value: 0 } }), [shared]);
+  const u = useMemo(() => ({ uScale: shared.uScale, uOn: { value: 0 }, uRainbow: { value: 0 } }), [shared]);
   const trailMat = useShader(W.trail, u, ADDITIVE);
-  const nose = useMemo(() => ({ uScale: shared.uScale, uLit: { value: 1 } }), [shared]);
+  const nose = useMemo(() => ({ uScale: { value: 1 }, uLit: { value: 1 } }), []);
   const noseMat = useShader(W.glows, nose, { ...ADDITIVE, vertexColors: true });
   const a = useMemo(() => new THREE.Vector3(), []);
   const b = useMemo(() => new THREE.Vector3(), []);
+  const wasFlying = useRef(false);
+  const hover = useMemo(() => !isTouch(), []);
+  const caughtAt = useSky((s) => s.caughtAt);
+  // ?debug (automated checks): first pass after 3 s instead of 18
+  const first = useMemo(() => (new URLSearchParams(window.location.search).has("debug") ? 3 : SANTA.first), []);
 
   useFrame(() => {
     const t = shared.uTime.value;
-    const phase = (t - SANTA.first) % SANTA.period;
-    const flying = motion && t > SANTA.first && phase < SANTA.duration;
+    const phase = (t - first) % SANTA.period;
+    const flying = motion && t > first && phase < SANTA.duration;
+    if (flying && !wasFlying.current) sound.bells(SANTA.duration - phase);
+    wasFlying.current = flying;
     if (!group.current) return;
     group.current.visible = flying;
     u.uOn.value = flying ? 1 : 0;
+    const c = useSky.getState().caughtAt;
+    const age = c === null ? 1e9 : (performance.now() - c) / 1000;
+    nose.uScale.value = shared.uScale.value * (1 + (age < 1.6 ? 2.5 * Math.abs(Math.sin(age * 11)) * (1 - age / 1.6) : 0));
+    u.uRainbow.value = 1 - THREE.MathUtils.smoothstep(age, 3.5, 5);
     if (!flying) return;
     santaAt(phase, a);
     santaAt(phase + 0.05, b);
     group.current.position.copy(a);
     group.current.lookAt(b);
+    if (age < 1.4) {
+      // caught: a barrel roll with a little hop
+      const k = THREE.MathUtils.smoothstep(age, 0, 1.3);
+      group.current.rotateZ(k * Math.PI * 2);
+      group.current.position.y += Math.sin(Math.PI * k) * 1.2;
+    }
+    label.current?.position.set(a.x, a.y - 2.2, a.z); // under the sleigh: he flies near the top of the view
     for (let i = 0; i < N; i++) {
       santaAt(Math.max(0, phase - 0.04 - i * 0.03), b);
       trail.pos.set([b.x + Math.sin(i * 12.9) * 0.12, b.y + 0.25 + Math.cos(i * 7.3) * 0.12, b.z + Math.sin(i * 3.1) * 0.12], i * 3);
@@ -1096,7 +1128,7 @@ function Santa({ shared, motion }: { shared: Shared; motion: boolean }) {
 
   return (
     <>
-      <group ref={group} visible={false}>
+      <group ref={group} name="flying-santa" visible={false}>
         <mesh geometry={geo} raycast={() => null}>
           <meshStandardMaterial vertexColors roughness={0.7} emissive="#1a2440" emissiveIntensity={0.4} />
         </mesh>
@@ -1108,6 +1140,36 @@ function Santa({ shared, motion }: { shared: Shared; motion: boolean }) {
             <bufferAttribute attach="attributes-aThresh" args={[new Float32Array([0, 0]), 1]} />
           </bufferGeometry>
         </points>
+        {/* far away and moving: a generous invisible target (raycasts ignore visibility, hence the guard) */}
+        {catchable && (
+          <mesh
+            position={[0, 0.8, 1.6]}
+            onClick={(e) => {
+              if (e.delta > 6 || !group.current?.visible) return;
+              e.stopPropagation();
+              const p = group.current.position;
+              // the present floats down to just in front of you, off to one side of the view, and waits there:
+              // aimed through the screen so it's in sight from wherever you are
+              const ray = new THREE.Raycaster();
+              ray.setFromCamera(new THREE.Vector2((Math.random() < 0.5 ? -1 : 1) * 0.5, -0.05), e.camera);
+              const to = ray.ray.at(THREE.MathUtils.clamp(e.camera.position.length() * 0.6, 1.5, 5), new THREE.Vector3());
+              to.y = Math.max(to.y - 0.4, groundHeight(to.x, to.z) + 0.3); // parachute above, present at eye level
+              catchSanta([p.x, p.y, p.z], [to.x, to.y, to.z]);
+            }}
+            onPointerOver={hover ? () => group.current?.visible && (document.body.style.cursor = "pointer") : undefined}
+            onPointerOut={hover ? () => (document.body.style.cursor = "") : undefined}
+          >
+            <sphereGeometry args={[3.6, 12, 10]} />
+            <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
+          </mesh>
+        )}
+      </group>
+      <group ref={label}>
+        {caughtAt !== null && (
+          <Html key={caughtAt} center pointerEvents="none" zIndexRange={[6, 0]}>
+            <HoHoHo />
+          </Html>
+        )}
       </group>
       <points material={trailMat} frustumCulled={false} raycast={() => null}>
         <bufferGeometry ref={trailGeo}>
@@ -1119,7 +1181,127 @@ function Santa({ shared, motion }: { shared: Shared; motion: boolean }) {
   );
 }
 
-/* ───────────────────────── atmosphere ───────────────────────── */
+const SPARKS = [[-120, -6], [-70, 44], [-10, -26], [48, 46], [96, -16], [128, 24]];
+
+/** "Ho Ho Ho!" written in the sky: gold letters spring up one by one among twinkles, then drift up and fade. */
+function HoHoHo() {
+  const t = useT();
+  return (
+    <div className="ho select-none whitespace-nowrap text-center" aria-hidden>
+      <p className="font-display text-[2.6rem] leading-none">
+        {Array.from(t.hoho).map((ch, i) => (
+          <span key={i} className="ho-letter" style={{ "--i": i } as React.CSSProperties}>
+            {ch === " " ? "\u00a0" : ch}
+          </span>
+        ))}
+      </p>
+      <p className="ho-sub mt-2 font-mono text-[10px] uppercase tracking-[0.4em]">{t.merry}</p>
+      {SPARKS.map(([x, y], k) => (
+        <span key={k} className="ho-spark" style={{ left: `calc(50% + ${x}px)`, top: `${y}px`, "--k": k } as React.CSSProperties}>
+          ✦
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The present the flying Santa drops: floats down under a little parachute (the town's lights ripple meanwhile)
+ * to just in front of you, and hovers there glowing until you tap it; then it opens an omikuji. Always mounted (parked
+ * under the ground when there's no present) so its shaders compile with the rest of the scene, not mid-fall.
+ */
+function Gift() {
+  const box = useRef<THREE.Group>(null);
+  const glow = useRef<THREE.MeshBasicMaterial>(null);
+  const landed = useRef(false);
+  const hover = useMemo(() => !isTouch(), []);
+  const lines = useMemo(() => {
+    return mergeGeometries(
+      [0, 1, 2, 3].map((i) => {
+        const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+        const top = new THREE.Vector3(Math.cos(a) * 0.5, 0.95, Math.sin(a) * 0.5);
+        const bottom = new THREE.Vector3(Math.cos(a) * 0.12, 0.17, Math.sin(a) * 0.12);
+        const dir = new THREE.Vector3().subVectors(top, bottom);
+        const c = new THREE.CylinderGeometry(0.006, 0.006, dir.length(), 4);
+        c.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()));
+        return c.translate((top.x + bottom.x) / 2, (top.y + bottom.y) / 2, (top.z + bottom.z) / 2);
+      }),
+    )!;
+  }, []);
+  useEffect(() => () => lines.dispose(), [lines]);
+
+  useFrame(({ clock }) => {
+    if (!box.current || !glow.current) return;
+    const g = useSky.getState().gift;
+    if (!g) {
+      box.current.position.set(0, -200, 0);
+      landed.current = false;
+      return;
+    }
+    const age = (performance.now() - g.at) / 1000;
+    const p = Math.min(age / GIFT_FALL, 1);
+    const across = THREE.MathUtils.smoothstep(p, 0, 1);
+    const down = 1 - (1 - p) * (1 - p); // slows as the parachute bites
+    const sway = (1 - p) * 0.6;
+    box.current.position.set(
+      THREE.MathUtils.lerp(g.from[0], g.to[0], across) + Math.sin(age * 1.7) * sway,
+      THREE.MathUtils.lerp(g.from[1], g.to[1], down),
+      THREE.MathUtils.lerp(g.from[2], g.to[2], across) + Math.cos(age * 1.3) * sway,
+    );
+    box.current.rotation.z = Math.sin(age * 1.7) * 0.3 * (1 - p);
+    if (p >= 1) {
+      if (!landed.current) sound.landed();
+      landed.current = true;
+      box.current.rotation.z = Math.sin(clock.elapsedTime * 1.4) * 0.06;
+      box.current.position.y += Math.sin(clock.elapsedTime * 1.8) * 0.05; // bobbing on its parachute: tap me
+    }
+    glow.current.opacity = p < 1 ? 0.1 : 0.16 + 0.08 * Math.sin(clock.elapsedTime * 3);
+  });
+
+  return (
+    <group ref={box} name="santa-gift" position={[0, -200, 0]} scale={0.65}>
+      <mesh position={[0, 0.17, 0]} raycast={() => null}>
+        <boxGeometry args={[0.32, 0.32, 0.32]} />
+        <meshStandardMaterial color="#c8323c" roughness={0.5} emissive="#5a0f16" emissiveIntensity={0.6} />
+      </mesh>
+      <mesh position={[0, 0.17, 0]} raycast={() => null}>
+        <boxGeometry args={[0.34, 0.34, 0.07]} />
+        <meshStandardMaterial color="#e8c27a" metalness={0.6} roughness={0.3} emissive="#6b4d10" emissiveIntensity={0.6} />
+      </mesh>
+      <mesh position={[0, 0.17, 0]} rotation-y={Math.PI / 2} raycast={() => null}>
+        <boxGeometry args={[0.34, 0.34, 0.07]} />
+        <meshStandardMaterial color="#e8c27a" metalness={0.6} roughness={0.3} emissive="#6b4d10" emissiveIntensity={0.6} />
+      </mesh>
+      <group>
+        <mesh position={[0, 0.95, 0]} raycast={() => null}>
+          <sphereGeometry args={[0.55, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2]} />
+          <meshStandardMaterial color="#f3f7fd" roughness={0.8} emissive="#c8323c" emissiveIntensity={0.25} side={THREE.DoubleSide} />
+        </mesh>
+        <mesh geometry={lines} raycast={() => null}>
+          <meshBasicMaterial color="#e8eef8" />
+        </mesh>
+      </group>
+      <mesh position={[0, 0.2, 0]} raycast={() => null}>
+        <sphereGeometry args={[0.42, 16, 12]} />
+        <meshBasicMaterial ref={glow} color={[1.1, 0.8, 0.4]} transparent opacity={0} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </mesh>
+      {/* tap target: only once it has landed */}
+      <mesh
+        position={[0, 0.25, 0]}
+        onClick={(e) => {
+          if (e.delta > 6 || !landed.current) return;
+          e.stopPropagation();
+          void openGift();
+        }}
+        onPointerOver={hover ? () => landed.current && (document.body.style.cursor = "pointer") : undefined}
+        onPointerOut={hover ? () => (document.body.style.cursor = "") : undefined}
+      >
+        <sphereGeometry args={[0.9, 12, 10]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
+      </mesh>
+    </group>
+  );
+}
 
 function Fog({ shared, layers }: { shared: Shared; layers: number }) {
   const mats = [0.13, 0.42, 0.85].slice(0, layers).map((y, i) => ({ y, density: [0.34, 0.22, 0.12][i], seed: i * 17.3 }));

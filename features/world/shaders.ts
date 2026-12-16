@@ -2,6 +2,8 @@
 // never sqrt/pow a value that can dip below 0 (NaN on D3D → Bloom flashes the whole frame),
 // and never let a point sprite drop below ~2px (sub-pixel sprites pop in and out = flicker).
 
+import { GIFT_FALL } from "@/stores/sky";
+
 const finish = /* glsl */ `
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -72,28 +74,41 @@ export const footprint = {
     }`,
 };
 
+/** Light show while the flying Santa's present falls: rings of light run out from the tree through every window
+ *  and lamp. uWave = seconds since it began (0 = off); fades out as the present lands. */
+const wave = /* glsl */ `
+  uniform float uWave;
+  float lightWave(vec3 world) {
+    if (uWave <= 0.0) return 0.0;
+    float front = mod(uWave, 2.2) * 16.0;
+    float x = (length(world.xz) - front) / 3.0;
+    return exp(-x * x) * smoothstep(${GIFT_FALL.toFixed(1)}, ${(GIFT_FALL - 1).toFixed(1)}, uWave);
+  }`;
+
 /** Hut windows, stall lanterns: warm glass with muntins; lit when its threshold is under uLit. */
 export const windows = {
   vertex: /* glsl */ `
     attribute float aThresh;
     varying vec2 vUv;
-    varying float vOn, vVar;
+    varying float vOn, vVar, vWave;
     uniform float uLit;
+    ${wave}
     void main() {
       vUv = uv;
-      vOn = step(aThresh, uLit);
+      vWave = lightWave((modelMatrix * vec4(position, 1.0)).xyz);
+      vOn = max(step(aThresh, uLit), vWave);
       vVar = fract(aThresh * 91.7);
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
     }`,
   fragment: /* glsl */ `
     varying vec2 vUv;
-    varying float vOn, vVar;
+    varying float vOn, vVar, vWave;
     void main() {
       vec2 g = abs(vUv - 0.5);
       float bar = 1.0 - smoothstep(0.03, 0.05, min(g.x, g.y));
       vec3 warm = mix(vec3(1.0, 0.62, 0.28), vec3(1.0, 0.8, 0.5), vVar) * (1.25 - vUv.y * 0.35);
       vec3 off = vec3(0.07, 0.09, 0.14) + vec3(0.12, 0.16, 0.24) * vUv.y; // dark glass catching moonlight
-      vec3 col = mix(off, warm * 1.35, vOn) * (1.0 - bar * 0.85);
+      vec3 col = mix(off, warm * 1.35, vOn) * (1.0 - bar * 0.85) * (1.0 + vWave * 1.4);
       gl_FragColor = vec4(col, 1.0);
       ${finish}
     }`,
@@ -106,13 +121,15 @@ export const glows = {
     uniform float uScale, uLit;
     varying vec3 vColor;
     varying float vA;
+    ${wave}
     void main() {
       vec4 mv = modelViewMatrix * vec4(position, 1.0);
       gl_Position = projectionMatrix * mv;
-      float px = aSize * uScale / -mv.z;
+      float w = lightWave((modelMatrix * vec4(position, 1.0)).xyz);
+      float px = aSize * (1.0 + w * 0.6) * uScale / -mv.z;
       gl_PointSize = max(px, 3.0);
-      vA = step(aThresh, uLit) * clamp(px / 3.0, 0.0, 1.0);
-      vColor = color;
+      vA = max(step(aThresh, uLit), w) * clamp(px / 3.0, 0.0, 1.0);
+      vColor = color * (1.0 + w * 1.5);
     }`,
   fragment: /* glsl */ `
     varying vec3 vColor;
@@ -169,25 +186,29 @@ export const bokeh = {
     }`,
 };
 
-/** Santa's sparkle trail: gold dust fading behind the sleigh. */
+/** Santa's sparkle trail: gold dust fading behind the sleigh (a rainbow for a moment after you catch him). */
 export const trail = {
   vertex: /* glsl */ `
     attribute float aAge;
-    uniform float uScale;
-    varying float vA;
+    uniform float uScale, uRainbow;
+    varying float vA, vAge;
     void main() {
       vec4 mv = modelViewMatrix * vec4(position, 1.0);
       gl_Position = projectionMatrix * mv;
-      gl_PointSize = max((0.35 * (1.0 - aAge) + 0.1) * uScale / -mv.z, 2.5);
+      gl_PointSize = max((0.35 * (1.0 - aAge) + 0.1) * (1.0 + uRainbow * 0.5) * uScale / -mv.z, 2.5);
       vA = (1.0 - aAge) * (1.0 - aAge);
+      vAge = aAge;
     }`,
   fragment: /* glsl */ `
-    uniform float uOn;
-    varying float vA;
+    uniform float uOn, uRainbow;
+    varying float vA, vAge;
+    vec3 hue(float h) { return clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); }
     void main() {
       float d = length(gl_PointCoord - 0.5);
       float g = exp(-d * d * 18.0) * vA * uOn;
-      gl_FragColor = vec4(vec3(1.0, 0.8, 0.45) * 1.4, g);
+      // caught: the gold dust turns into a rainbow for a few seconds
+      vec3 col = mix(vec3(1.0, 0.8, 0.45), hue(vAge * 2.5) * 1.1 + 0.15, uRainbow);
+      gl_FragColor = vec4(col * 1.4, g);
     }`,
 };
 

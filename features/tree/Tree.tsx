@@ -22,6 +22,7 @@ import { INTRO_DONE, introSeconds, introState } from "./intro";
 import { OrnamentTags, UserOrnaments } from "./Ornaments";
 import { WORLD } from "@/features/world/village";
 import { effectiveTier, isTouch, useViewer, type LightMode } from "@/stores/viewer";
+import { GIFT_FALL, useSky } from "@/stores/sky";
 import { adventDay, demoEvent, snowCoverage } from "@/lib/event";
 
 export const ANCHORS = buildAnchors();
@@ -773,7 +774,11 @@ export function Atmosphere({ motion, mode }: { motion: boolean; mode: "hero" | "
     if (motion) time.value += Math.min(dt, 0.1);
     twinkle.value = motion ? 1 : 0;
     // aurora: a faint veil normally, full curtains in the "aurora" light mode; eased so switching modes glows in
-    const want = useViewer.getState().lights === "aurora" ? 1.15 : 0.45;
+    const caught = useSky.getState().caughtAt;
+    const since = caught === null ? 1e9 : (performance.now() - caught) / 1000;
+    // caught the flying Santa: the aurora flares up while his present falls
+    const flare = since < GIFT_FALL ? 1 : 0;
+    const want = Math.max(useViewer.getState().lights === "aurora" ? 1.15 : 0.45, flare * 1.6);
     skyU.uAurora.value += (want - skyU.uAurora.value) * (motion ? 1 - Math.exp(-dt * 1.5) : 1);
     const cam = state.camera as THREE.PerspectiveCamera;
     scale.value = (state.size.height * state.viewport.dpr * 0.5) / Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2);
