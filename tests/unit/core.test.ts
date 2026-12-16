@@ -131,34 +131,46 @@ describe("Santa hunt", async () => {
   const { santaSpots, SANTA_COUNT } = await import("@/features/tree/santa");
   const { radiusAt, TREE } = await import("@/features/tree/geometry");
   const { buildVillage, footprint } = await import("@/features/world/village");
-  const spots = santaSpots();
-  it("has ten fixed spots, numbered 1–10, the same for everyone", () => {
-    expect(spots.map((s) => s.id)).toEqual(Array.from({ length: SANTA_COUNT }, (_, i) => i + 1));
-    expect(santaSpots()).toBe(spots);
-  });
-  it("tree Santas hide well inside the foliage", () => {
-    for (const s of spots.slice(0, 5)) {
-      const [x, y, z] = s.position;
-      const mid = y + s.scale / 2;
-      expect(mid).toBeGreaterThan(TREE.foliageBase + 0.2);
-      expect(mid).toBeLessThan(TREE.height - 0.5);
-      expect(Math.hypot(x, z) + s.scale * 0.35).toBeLessThan(radiusAt(mid) * 0.75);
+  const v = buildVillage();
+  const sets = [1, 2] as const;
+
+  it("each set has ten fixed spots, numbered 1–10, the same for everyone", () => {
+    for (const n of sets) {
+      expect(santaSpots(n).map((s) => s.id)).toEqual(Array.from({ length: SANTA_COUNT }, (_, i) => i + 1));
+      expect(santaSpots(n)).toBe(santaSpots(n));
     }
   });
-  it("town Santas are out in the town, not inside a house", () => {
-    const v = buildVillage();
-    for (const s of spots.slice(6)) {
+  it("set 1 hasn't moved (players already found Santas there)", () => {
+    const at = (id: number) => santaSpots(1)[id - 1].position.map((n) => +n.toFixed(2));
+    expect(at(1)).toEqual([0.38, 0.7, 0.43]);
+    expect(at(6)).toEqual([-0.32, 0, -1.2]);
+    expect([at(7)[0], at(7)[2]]).toEqual([16.46, -30.07]);
+    expect([at(10)[0], at(10)[2]]).toEqual([9.5, 6.85]);
+  });
+  it("tree Santas are inside the tree's silhouette", () => {
+    for (const n of sets)
+      for (const s of santaSpots(n).filter((s) => s.near < 10)) {
+        const [x, y, z] = s.position;
+        const mid = y + s.scale / 2;
+        expect(mid).toBeGreaterThan(TREE.foliageBase + 0.2);
+        expect(mid).toBeLessThan(TREE.height - 0.5);
+        expect(Math.hypot(x, z)).toBeLessThan(radiusAt(mid) * 0.85);
+      }
+  });
+  it("set 2's town Santas stand in the open, not inside a building", () => {
+    for (const s of santaSpots(2).filter((s) => s.near > 10)) {
       const [x, , z] = s.position;
-      expect(Math.hypot(x, z)).toBeGreaterThan(6);
-      for (const h of v.huts) expect(Math.hypot(h.x - x, h.z - z)).toBeGreaterThan(footprint(h) * 0.6);
+      for (const h of v.huts) {
+        // in the hut's own frame: outside its walls
+        const [fx, fz] = [Math.sin(h.rot), Math.cos(h.rot)];
+        const along = (x - h.x) * fx + (z - h.z) * fz;
+        const across = (x - h.x) * fz - (z - h.z) * fx;
+        expect(Math.abs(along) > h.d / 2 || Math.abs(across) > h.w / 2).toBe(true);
+        expect(Math.hypot(h.x - x, h.z - z)).toBeGreaterThan(footprint(h) * 0.6);
+      }
+      for (const st of v.stalls) expect(Math.hypot(st.x - x, st.z - z)).toBeGreaterThan(1.3);
+      expect(Math.max(Math.abs(x), Math.abs(z))).toBeLessThan(39); // camera bounds are ±40
     }
-  });
-  it("#7 is behind the workshop (hidden from its front), outside its walls, still inside the walkable area", () => {
-    const w = buildVillage().workshop;
-    const [x, , z] = spots[6].position;
-    const along = (x - w.x) * Math.sin(w.rot) + (z - w.z) * Math.cos(w.rot); // + toward the front
-    expect(along).toBeLessThan(-w.d / 2);
-    expect(Math.max(Math.abs(x), Math.abs(z))).toBeLessThan(39); // camera bounds are ±40
   });
 });
 

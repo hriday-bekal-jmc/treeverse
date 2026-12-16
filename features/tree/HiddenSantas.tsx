@@ -18,8 +18,8 @@ const BURST = 28;
 const GONE = 2.4; // s after he's found
 
 export function HiddenSantas({ motion }: { motion: boolean }) {
-  const spots = useMemo(() => santaSpots(), []);
-  return spots.map((s) => <Santa key={s.id} spot={s} motion={motion} />);
+  const layout = useGame((s) => s.layout);
+  return santaSpots(layout).map((s) => <Santa key={`${layout}-${s.id}`} spot={s} motion={motion} />);
 }
 
 function Santa({ spot, motion }: { spot: SantaSpot; motion: boolean }) {
@@ -50,8 +50,7 @@ function Santa({ spot, motion }: { spot: SantaSpot; motion: boolean }) {
   }, [burstColors]);
   const o = useMemo(() => new THREE.Object3D(), []);
 
-  // only drawn when you're near enough to spot him (each Santa is ~20 draw calls; ten of them add up on phones)
-  const near = spot.id <= 5 ? 4.5 : 28; // 1–5 hide inside the foliage: invisible from further out anyway
+  const near = spot.near; // only drawn when you're close enough to spot him
   const at = useMemo(() => new THREE.Vector3(...spot.position), [spot]);
   const hover = useMemo(() => !isTouch(), []);
   useFrame((state) => {

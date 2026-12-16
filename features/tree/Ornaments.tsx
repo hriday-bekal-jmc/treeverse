@@ -127,14 +127,15 @@ const tagAt = (a: { position: [number, number, number]; normal: [number, number,
 export function OrnamentTags() {
   const ornaments = useGame((s) => s.ornaments);
   const found = useGame((s) => s.found);
+  const layout = useGame((s) => s.layout);
   const group = useRef<THREE.Group>(null);
   const [shown, setShown] = useState<string[]>([]);
   const last = useRef("");
   const tick = useRef(1);
   // drawn from the same distances HiddenSantas uses (tree Santas only up close)
   const santas = useMemo(
-    () => santaSpots().filter((s) => !found.includes(s.id)).map((s) => ({ at: new THREE.Vector3(...s.position), near: s.id <= 5 ? 4.5 : 28 })),
-    [found],
+    () => santaSpots(layout).filter((s) => !found.includes(s.id)).map((s) => ({ at: new THREE.Vector3(...s.position), near: s.near })),
+    [found, layout],
   );
   const p = useMemo(() => new THREE.Vector3(), []);
   const q = useMemo(() => new THREE.Vector3(), []);

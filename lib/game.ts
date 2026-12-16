@@ -47,6 +47,7 @@ const MESSAGES: Record<string, string> = {
   santa_invalid: "That isn't one of the Santas.",
   name_reserved: "That name is reserved.",
   admin_denied: "Wrong passcode, or too many tries (wait 15 minutes).",
+  layout_invalid: "There are two sets of Santa spots: 1 or 2.",
   omikuji_invalid: `A slip needs a rank and Japanese text (up to ${OMIKUJI_MAX} characters).`,
 };
 
@@ -80,6 +81,9 @@ export const catchGoldenSanta = (player: string) => call<boolean>(db().rpc("catc
 export const hasGolden = async (player: string) =>
   (await call<{ player_id: string }[]>(db().from("golden_santa").select("player_id").eq("player_id", player))).length > 0;
 
+/** which set of hidden-Santa spots is live (1 or 2; admin switches it) */
+export const santaLayout = async () =>
+  ((await call<{ santa_layout: number }[]>(db().from("game_settings").select("santa_layout")))[0]?.santa_layout ?? 1) as 1 | 2;
 export const omikujiList = () => call<Omikuji[]>(db().from("omikuji").select("id, rank, text_ja, text_en").order("id"));
 
 export const allOrnaments = () => call<Ornament[]>(db().from("tree_ornaments").select("*"));
@@ -109,4 +113,5 @@ export const adminDeletePlayer = (code: string, player: string) => admin("admin_
 /** id null = new slip; text_en optional (blank = show the Japanese) */
 export const adminSaveOmikuji = (code: string, o: { id: number | null; rank: OmikujiRank; text_ja: string; text_en: string }) =>
   admin("admin_save_omikuji", { p_code: code, p_id: o.id, p_rank: o.rank, p_ja: o.text_ja, p_en: o.text_en });
+export const adminSetSantaLayout = (code: string, layout: 1 | 2) => admin("admin_set_santa_layout", { p_code: code, p_layout: layout });
 export const adminDeleteOmikuji = (code: string, id: number) => admin("admin_delete_omikuji", { p_code: code, p_id: id });

@@ -21,10 +21,12 @@ type Game = {
   golden: boolean;
   /** performance.now() when the Golden Santa was just earned here (for the toast) */
   justGolden: number | null;
+  /** which set of hidden-Santa spots is live (from the server; admin switches it) */
+  layout: 1 | 2;
 };
 
 export const useGame = create<Game>()(
-  persist(() => ({ player: null, found: [], ornaments: {}, justFound: null, adminCode: null, guest: false, golden: false, justGolden: null }) as Game, {
+  persist(() => ({ player: null, found: [], ornaments: {}, justFound: null, adminCode: null, guest: false, golden: false, justGolden: null, layout: 1 }) as Game, {
     name: "tv:player",
     // only the pointer to your account lives on the device; finds and ornaments always come from the server
     partialize: (s) => ({ player: s.player }),
@@ -58,6 +60,9 @@ export async function refresh() {
     // an admin removed this player: forget them here so the name box comes back
     if (!exists && useGame.getState().player?.id === player?.id) leave();
     useGame.setState({ found: exists ? found : [], golden: exists && golden, ornaments: Object.fromEntries(list.map((o) => [o.anchor_key, o])) });
+    // separate, so a database without the layout table yet still plays (on set 1)
+    const layout = await api.santaLayout().catch(() => 1 as const);
+    if (layout !== useGame.getState().layout) useGame.setState({ layout, justFound: null });
   } catch (e) {
     if (e instanceof api.GameError && e.code === "offline") return;
     console.warn("refresh failed", e);

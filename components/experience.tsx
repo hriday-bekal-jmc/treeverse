@@ -13,6 +13,7 @@ import {
   adminDeletePlayer,
   adminPlayers,
   adminResetFinds,
+  adminSetSantaLayout,
   adminSaveOmikuji,
   backendReady,
   OMIKUJI_MAX,
@@ -1176,6 +1177,50 @@ const RANK_LABEL: Record<OmikujiRank, string> = {
   suekichi: "末吉 To come",
 };
 
+const LAYOUTS = [
+  { n: 1, label: "Set 1 · first hunt", note: "5 in the tree, 5 around the town" },
+  { n: 2, label: "Set 2 · contest", note: "3 easy near the start, 4 medium, 3 hard" },
+] as const;
+
+/** Which set of hidden-Santa spots is live. Switching restarts only the count: names, ornaments, Golden Santas stay. */
+function AdminSantaLayout({ act }: { act: (question: string, fn: (code: string) => Promise<unknown>) => void }) {
+  const live = useGame((s) => s.layout);
+  return (
+    <section className="mt-6">
+      <h3 className="font-mono text-[10px] uppercase tracking-[0.22em] text-snow-dim">Santa positions</h3>
+      <p className="mt-1 text-xs text-snow-dim">
+        Switching moves all ten Santas for everyone and sets everyone&rsquo;s count back to 0. Names, ornaments, messages and Golden
+        Santa stars are kept.
+      </p>
+      <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+        {LAYOUTS.map((l) => (
+          <li key={l.n} className="flex items-center justify-between gap-3 rounded-2xl border border-snow/15 px-4 py-3">
+            <div className="min-w-0">
+              <p className="text-sm font-medium">{l.label}</p>
+              <p className="text-xs text-snow-dim">{l.note}</p>
+            </div>
+            {live === l.n ? (
+              <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.22em] text-gold">Live</span>
+            ) : (
+              <button
+                type="button"
+                onClick={() =>
+                  act(`Move every Santa to ${l.label} and reset EVERYONE's Santa count to 0? Names, ornaments, messages and Golden Santas stay.`, (c) =>
+                    adminSetSantaLayout(c, l.n),
+                  )
+                }
+                className="h-9 shrink-0 rounded-full border border-[#ff9c9c]/40 px-3 text-xs text-[#ffb4b4] hover:bg-[#ff9c9c]/10"
+              >
+                Use this set
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** Everyone's progress and every ornament, with the tools to fix things. Each action is confirmed first. */
 function AdminPanel({ dialog }: { dialog: React.RefObject<HTMLDialogElement | null> }) {
   const [players, setPlayers] = useState<AdminPlayer[] | null>(null);
@@ -1218,6 +1263,8 @@ function AdminPanel({ dialog }: { dialog: React.RefObject<HTMLDialogElement | nu
             {error}
           </p>
         )}
+
+        <AdminSantaLayout act={act} />
 
         <section className="mt-6">
           <div className="flex items-center justify-between gap-3">

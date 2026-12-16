@@ -9,6 +9,7 @@ import { useReducedMotion } from "motion/react";
 import * as THREE from "three";
 import { Atmosphere, Tree, anchorByKey, scrollProgress } from "./Tree";
 import { effectiveTier, isTouch, stick, useViewer } from "@/stores/viewer";
+import { useGame } from "@/stores/game";
 import { useSky } from "@/stores/sky";
 import { introSeconds, introState } from "./intro";
 import { World } from "@/features/world/World";
@@ -129,6 +130,10 @@ function Stats({ out, town }: { out: React.RefObject<HTMLPreElement | null>; tow
   const frames = useRef<number[]>([]);
   // for automated checks: where things are on screen (debug pages only)
   useEffect(() => void ((window as unknown as { __tv: unknown }).__tv = { scene, camera, controls }), [scene, camera, controls]);
+  // ?debug&santas=2: preview the other set of Santa spots without the server
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("santas") === "2") useGame.setState({ layout: 2 });
+  }, []);
   const wrote = useRef(0);
   const gpu = useMemo(() => {
     const ctx = gl.getContext();
