@@ -10,7 +10,9 @@ Date: 2026-12-16 · Status: built.
 - Guests can catch him and get a slip, but only named players earn the star (needs the game backend).
 - If the omikuji table is empty or unreachable, slips come from `DEFAULT_OMIKUJI` in `lib/game.ts` (real slips, not
   placeholders).
-- Sounds are synthesized with WebAudio (no audio files): sleigh bells and a music-box carol (Jingle Bells, We Wish
-  You a Merry Christmas, Deck the Halls in turn; all public domain) on every other pass, a short chime on catch, a sparkle
+- Sounds are synthesized with WebAudio (no audio files). Background music: Jingle Bells, Silent Night, We Wish You a
+  Merry Christmas and Deck the Halls on a soft music box with bass and light reverb, in turn, with pauses (all public
+  domain; own "BGM" switch). Effects: sleigh bells
+  on every other pass, a short chime on catch, a sparkle
   on landing, a shrine bell for the slip, two notes when a hidden Santa is found. Off switch in settings
   (a UI preference, kept in localStorage).

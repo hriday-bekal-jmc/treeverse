@@ -173,6 +173,9 @@ function SettingsButton() {
         <Row label={t.sound}>
           <Switch label={t.sound} on={s.sound} onChange={(v) => s.set({ sound: v })} />
         </Row>
+        <Row label={t.music}>
+          <Switch label={t.music} on={s.music} onChange={(v) => s.set({ music: v })} />
+        </Row>
         <Row label={t.snowGlobe}>
           <Switch
             label={t.snowGlobe}

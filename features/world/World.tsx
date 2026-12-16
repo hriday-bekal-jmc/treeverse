@@ -1103,11 +1103,8 @@ function Santa({ shared, motion, catchable }: { shared: Shared; motion: boolean;
     const flying = motion && t > first && phase < SANTA.duration;
     const pass = Math.floor((t - first) / SANTA.period);
     if (flying && !wasFlying.current && pass - sang.current >= 2) {
-      // every other pass (starting with the first one you can hear): sleigh bells and a music-box carol
-      if (sound.bells(SANTA.duration - phase)) {
-        sang.current = pass;
-        if (phase < 2) sound.carol(2 - phase);
-      }
+      // sleigh bells every other pass, starting with the first one you can hear
+      if (sound.bells(SANTA.duration - phase)) sang.current = pass;
     }
     if (flying !== wasFlying.current) setOverhead(flying);
     wasFlying.current = flying;

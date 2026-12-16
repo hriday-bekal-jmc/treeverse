@@ -13,6 +13,8 @@ type Viewer = {
   globe: boolean;
   /** quiet sound effects (lib/sound.ts) */
   sound: boolean;
+  /** soft carols on a music box in the background (lib/sound.ts) */
+  music: boolean;
   // ephemeral
   tier: "high" | "low";
   showAnchors: boolean;
@@ -38,6 +40,7 @@ export const useViewer = create<Viewer>()(
       quality: "auto",
       globe: false,
       sound: true,
+      music: true,
       tier: "high",
       showAnchors: false,
       help: false,
@@ -51,7 +54,7 @@ export const useViewer = create<Viewer>()(
     }),
     {
       name: "tv:view:v2", // v1 had warm/festive light modes
-      partialize: (s) => ({ snow: s.snow, lights: s.lights, quality: s.quality, globe: s.globe, sound: s.sound }),
+      partialize: (s) => ({ snow: s.snow, lights: s.lights, quality: s.quality, globe: s.globe, sound: s.sound, music: s.music }),
     },
   ),
 );
