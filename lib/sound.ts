@@ -1,6 +1,7 @@
 "use client";
 
-// A few quiet, synthesized sounds (no audio files): sleigh bells while Santa flies past, a chime when you catch him
+// A few quiet, synthesized sounds (no audio files): sleigh bells and a music-box carol while Santa flies past (every
+// other pass), a chime when you catch him
 // or find a hidden one, a sparkle when his present arrives, a shrine bell when an omikuji opens. Nothing loops or
 // plays on its own before you've touched the page (browsers block that anyway), and the Sound switch in display
 // settings turns it all off.
@@ -8,6 +9,7 @@ import { useViewer } from "@/stores/viewer";
 
 let ctx: AudioContext | null = null;
 let out: GainNode | null = null;
+let carols = 0;
 
 /** Browsers only start audio from a tap/click: unlock on the first one. */
 if (typeof window !== "undefined") {
@@ -64,7 +66,40 @@ const JINGLE: [number, number][] = [
   [2.33, 0.35],
 ];
 
+/** music box: bright fundamental, a little octave shimmer and the comb's inharmonic ping */
+const BOX: [number, number][] = [
+  [1, 1],
+  [2, 0.18],
+  [4.2, 0.06],
+];
+
+// public-domain carols, opening phrase: [MIDI note, beats]
+type Tune = [number, number][];
+const TUNES: Tune[] = [
+  // Jingle Bells
+  [[76, 1], [76, 1], [76, 2], [76, 1], [76, 1], [76, 2], [76, 1], [79, 1], [72, 1.5], [74, 0.5], [76, 4],
+   [77, 1], [77, 1], [77, 1.5], [77, 0.5], [77, 1], [76, 1], [76, 1], [76, 0.5], [76, 0.5], [79, 1], [79, 1], [77, 1], [74, 1], [72, 4]],
+  // We Wish You a Merry Christmas
+  [[67, 1], [72, 1], [72, 0.5], [74, 0.5], [72, 0.5], [71, 0.5], [69, 1], [69, 1], [69, 1], [74, 1], [74, 0.5], [76, 0.5],
+   [74, 0.5], [72, 0.5], [71, 1], [67, 1], [67, 1], [76, 1], [76, 0.5], [77, 0.5], [76, 0.5], [74, 0.5], [72, 1], [69, 1],
+   [67, 0.5], [67, 0.5], [69, 1], [74, 1], [71, 1], [72, 3]],
+  // Deck the Halls
+  [[79, 1.5], [77, 0.5], [76, 1], [74, 1], [72, 1], [74, 1], [76, 1], [72, 1], [74, 0.5], [76, 0.5], [77, 0.5], [74, 0.5],
+   [76, 1.5], [74, 0.5], [72, 1], [71, 1], [72, 3]],
+];
+
 export const sound = {
+  /** a carol on the music box, quietly, starting after `delay` s; each call plays the next one */
+  carol(delay: number) {
+    const c = on();
+    if (!c) return;
+    const tune = TUNES[carols++ % TUNES.length];
+    let at = c.currentTime + delay;
+    for (const [note, beats] of tune) {
+      strike(c, at, 440 * 2 ** ((note + 12 - 69) / 12), 0.035, 1.4, BOX); // an octave up: music-box register
+      at += beats * 0.3;
+    }
+  },
   /** sleigh bells, swelling and fading as he passes (seconds) */
   bells(seconds: number) {
     const c = on();

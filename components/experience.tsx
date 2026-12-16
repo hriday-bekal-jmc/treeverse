@@ -305,9 +305,11 @@ function SelectedCard() {
             animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
             exit={{ opacity: 0, y: 30, scale: 0.97, filter: "blur(6px)" }}
             transition={{ duration: 0.7, ease: EASE }}
-            className="glass glass-solid fixed inset-x-3 bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.75rem)] z-20 rounded-3xl p-5 sm:inset-x-auto sm:right-6 sm:top-24 sm:bottom-auto sm:w-80"
+            // capped to the space between the top bar and the dock: on short phones the middle scrolls, so the close button
+            // and "fly to" never get pushed off screen
+            className="glass glass-solid fixed inset-x-3 bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.75rem)] z-20 flex max-h-[calc(100dvh-max(1rem,env(safe-area-inset-bottom))-4.75rem-max(5.5rem,calc(env(safe-area-inset-top)+4.5rem)))] flex-col rounded-3xl p-5 sm:inset-x-auto sm:right-6 sm:top-24 sm:bottom-auto sm:max-h-[calc(100dvh-8rem)] sm:w-80"
           >
-            <div className="flex items-start justify-between gap-4">
+            <div className="flex shrink-0 items-start justify-between gap-4">
               <div>
                 <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-gold">{t.branch}</p>
                 <h2 className="mt-1 font-display text-3xl">{a.key}</h2>
@@ -316,18 +318,20 @@ function SelectedCard() {
                 <Svg d="M6 6l12 12M18 6L6 18" />
               </IconButton>
             </div>
-            <ul className="mt-3 flex flex-wrap gap-2 text-xs text-snow-dim">
-              {[t.side[a.region], t.band[a.band], t.sizedOrnament(t.size[a.size])].map((x) => (
-                <li key={x} className="rounded-full border border-snow/15 px-2.5 py-1">
-                  {x}
-                </li>
-              ))}
-            </ul>
-            <BranchBody anchorKey={a.key} />
+            <div className="-mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1">
+              <ul className="mt-3 flex flex-wrap gap-2 text-xs text-snow-dim">
+                {[t.side[a.region], t.band[a.band], t.sizedOrnament(t.size[a.size])].map((x) => (
+                  <li key={x} className="rounded-full border border-snow/15 px-2.5 py-1">
+                    {x}
+                  </li>
+                ))}
+              </ul>
+              <BranchBody anchorKey={a.key} />
+            </div>
             <button
               type="button"
               onClick={() => request({ kind: "focus", anchorKey: a.key })}
-              className="mt-3 h-11 w-full rounded-full border border-snow/20 text-sm font-medium text-snow transition-transform hover:bg-snow/10 active:scale-[0.98]"
+              className="mt-3 h-11 w-full shrink-0 rounded-full border border-snow/20 text-sm font-medium text-snow transition-transform hover:bg-snow/10 active:scale-[0.98]"
             >
               {t.flyTo}
             </button>
@@ -606,6 +610,7 @@ function Joystick() {
   const t = useT();
   const [touch, setTouch] = useState(false);
   const playing = useViewer((s) => s.introAt !== null);
+  const open = useViewer((s) => s.selected !== null); // the branch card sits right here on phones
   const knob = useRef<HTMLSpanElement>(null);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- pointer type is browser-only (no hydration mismatch)
   useEffect(() => setTouch(isTouch()), []);
@@ -625,7 +630,7 @@ function Joystick() {
     Object.assign(stick, { x: 0, y: 0 });
     if (knob.current) knob.current.style.transform = "";
   };
-  if (!touch || playing) return null;
+  if (!touch || playing || open) return null;
   return (
     <div
       role="application"
