@@ -223,7 +223,7 @@ function Leaderboard() {
     if (!backendReady) return;
     let live = true;
     const load = () =>
-      leaderboard(10).then(
+      leaderboard().then(
         (r) => {
           if (!live) return;
           setRows(r);
@@ -257,7 +257,8 @@ function Leaderboard() {
       ) : rows.length === 0 ? (
         <p className="mt-5 text-sm text-snow-dim">{t.lbEmpty}</p>
       ) : (
-        <ol className="mt-5 space-y-1.5">
+        // everyone, not a top 10: the list scrolls once it's long
+        <ol className="mt-5 max-h-[26rem] space-y-1.5 overflow-y-auto pr-1" tabIndex={0} aria-label={t.leaderboard}>
           {rows.map((r) => (
             <li
               key={r.name}

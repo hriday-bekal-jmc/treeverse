@@ -51,18 +51,18 @@ export function leave() {
 export async function refresh() {
   const { player } = useGame.getState();
   try {
+    // separate, so a database without the layout table yet still plays (on set 1)
+    const layout = await api.santaLayout().catch(() => 1 as const);
     const [found, list, exists, golden] = await Promise.all([
-      player ? api.myFinds(player.id) : Promise.resolve([]),
+      player ? api.myFinds(player.id, layout) : Promise.resolve([]),
       api.allOrnaments(),
       player ? api.playerExists(player.id) : Promise.resolve(true),
       player ? api.hasGolden(player.id) : Promise.resolve(false),
     ]);
     // an admin removed this player: forget them here so the name box comes back
     if (!exists && useGame.getState().player?.id === player?.id) leave();
-    useGame.setState({ found: exists ? found : [], golden: exists && golden, ornaments: Object.fromEntries(list.map((o) => [o.anchor_key, o])) });
-    // separate, so a database without the layout table yet still plays (on set 1)
-    const layout = await api.santaLayout().catch(() => 1 as const);
     if (layout !== useGame.getState().layout) useGame.setState({ layout, justFound: null });
+    useGame.setState({ found: exists ? found : [], golden: exists && golden, ornaments: Object.fromEntries(list.map((o) => [o.anchor_key, o])) });
   } catch (e) {
     if (e instanceof api.GameError && e.code === "offline") return;
     console.warn("refresh failed", e);

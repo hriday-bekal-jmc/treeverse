@@ -1182,15 +1182,15 @@ const LAYOUTS = [
   { n: 2, label: "Set 2 · contest", note: "3 easy near the start, 4 medium, 3 hard" },
 ] as const;
 
-/** Which set of hidden-Santa spots is live. Switching restarts only the count: names, ornaments, Golden Santas stay. */
+/** Which set of hidden-Santa spots is live. Each set keeps its own counts; switching back brings that set's counts back. */
 function AdminSantaLayout({ act }: { act: (question: string, fn: (code: string) => Promise<unknown>) => void }) {
   const live = useGame((s) => s.layout);
   return (
     <section className="mt-6">
       <h3 className="font-mono text-[10px] uppercase tracking-[0.22em] text-snow-dim">Santa positions</h3>
       <p className="mt-1 text-xs text-snow-dim">
-        Switching moves all ten Santas for everyone and sets everyone&rsquo;s count back to 0. Names, ornaments, messages and Golden
-        Santa stars are kept.
+        Switching moves all ten Santas for everyone. Each set keeps its own Santa counts, so switching back brings that set&rsquo;s
+        counts back. Nothing is deleted.
       </p>
       <ul className="mt-3 grid gap-2 sm:grid-cols-2">
         {LAYOUTS.map((l) => (
@@ -1205,11 +1205,11 @@ function AdminSantaLayout({ act }: { act: (question: string, fn: (code: string) 
               <button
                 type="button"
                 onClick={() =>
-                  act(`Move every Santa to ${l.label} and reset EVERYONE's Santa count to 0? Names, ornaments, messages and Golden Santas stay.`, (c) =>
+                  act(`Move every Santa to ${l.label}? Everyone sees that set's counts; the other set's counts are kept for later.`, (c) =>
                     adminSetSantaLayout(c, l.n),
                   )
                 }
-                className="h-9 shrink-0 rounded-full border border-[#ff9c9c]/40 px-3 text-xs text-[#ffb4b4] hover:bg-[#ff9c9c]/10"
+                className="h-9 shrink-0 rounded-full border border-snow/25 px-3 text-xs hover:bg-snow/10"
               >
                 Use this set
               </button>
@@ -1226,6 +1226,7 @@ function AdminPanel({ dialog }: { dialog: React.RefObject<HTMLDialogElement | nu
   const [players, setPlayers] = useState<AdminPlayer[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const ornaments = useGame((s) => s.ornaments);
+  const layout = useGame((s) => s.layout);
   const load = () =>
     asAdmin(adminPlayers).then(
       (p) => (setPlayers(p), setError(null)),
@@ -1271,7 +1272,7 @@ function AdminPanel({ dialog }: { dialog: React.RefObject<HTMLDialogElement | nu
             <h3 className="font-mono text-[10px] uppercase tracking-[0.22em] text-snow-dim">Players · {players?.length ?? "…"}</h3>
             <button
               type="button"
-              onClick={() => act("Restart the Santa hunt for EVERYONE? All finds are deleted and the leaderboard empties.", (c) => adminResetFinds(c, null))}
+              onClick={() => act(`Restart the Santa hunt for EVERYONE in Set ${layout}? That set's finds and all Golden Santas are deleted. The other set is kept.`, (c) => adminResetFinds(c, null))}
               className="h-9 rounded-full border border-[#ff9c9c]/40 px-3 text-xs text-[#ffb4b4] hover:bg-[#ff9c9c]/10"
             >
               Restart hunt for everyone
@@ -1288,7 +1289,7 @@ function AdminPanel({ dialog }: { dialog: React.RefObject<HTMLDialogElement | nu
                 <button
                   type="button"
                   disabled={p.found === 0 && !p.golden}
-                  onClick={() => act(`Reset ${p.name}'s Santa finds?`, (c) => adminResetFinds(c, p.id))}
+                  onClick={() => act(`Reset ${p.name}'s Set ${layout} Santa finds?`, (c) => adminResetFinds(c, p.id))}
                   className="h-9 rounded-full border border-snow/20 px-3 text-xs hover:bg-snow/10 disabled:opacity-40"
                 >
                   Reset finds

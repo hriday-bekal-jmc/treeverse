@@ -70,8 +70,11 @@ export const findSanta = (player: string, santa: number) => call<number>(db().rp
 export const placeOrnament = (player: string, o: { anchor: string; kind: OrnamentKind; color: string; message: string }) =>
   call(db().rpc("place_ornament", { p_player: player, p_anchor: o.anchor, p_kind: o.kind, p_color: o.color, p_message: o.message }));
 
-export const myFinds = async (player: string) =>
-  (await call<{ santa: number }[]>(db().from("santa_finds").select("santa").eq("player_id", player))).map((r) => r.santa);
+/** finds in the given set; `*` so a database from before per-set finds (no layout column = all set 1) still reads */
+export const myFinds = async (player: string, layout: 1 | 2) =>
+  (await call<{ santa: number; layout?: number }[]>(db().from("santa_finds").select("*").eq("player_id", player)))
+    .filter((r) => (r.layout ?? 1) === layout)
+    .map((r) => r.santa);
 
 export const playerExists = async (player: string) =>
   (await call<{ id: string }[]>(db().from("players").select("id").eq("id", player))).length > 0;
@@ -88,8 +91,7 @@ export const omikujiList = () => call<Omikuji[]>(db().from("omikuji").select("id
 
 export const allOrnaments = () => call<Ornament[]>(db().from("tree_ornaments").select("*"));
 
-export const leaderboard = (limit = 10) =>
-  call<LeaderRow[]>(db().from("leaderboard").select("*").order("rank").limit(limit));
+export const leaderboard = () => call<LeaderRow[]>(db().from("leaderboard").select("*").order("rank"));
 
 /* ───────── admin (every call re-checks the passcode on the server) ───────── */
 

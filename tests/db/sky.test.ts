@@ -61,21 +61,36 @@ describe("omikuji", () => {
 });
 
 describe("santa layout", () => {
-  it("anyone can read it; switching it clears only the finds", async () => {
+  it("anyone can read it; each set keeps its own finds", async () => {
     expect(await t.anon(`select santa_layout from public.game_settings`)).toEqual([{ santa_layout: 1 }]);
     const p = await t.rpc<{ id: string }>("enter", ["Layla"]);
     await t.rpc("find_santa", [p.id, 3]);
+    expect(await t.rpc("find_santa", [p.id, 4])).toBe(2);
     await t.rpc("catch_golden_santa", [p.id]);
     await t.rpc("place_ornament", [p.id, "a077", "bauble", "#c8323c", "Merry!"]);
 
     expect(await t.rpc<R>("admin_set_santa_layout", ["wrong", 2])).toEqual({ error: "admin_denied" });
     expect(await t.rpc<R>("admin_set_santa_layout", [CODE, 3])).toEqual({ error: "layout_invalid" });
     expect(await t.rpc<R>("admin_set_santa_layout", [CODE, 2])).toEqual({ ok: true });
-
     expect(await t.anon(`select santa_layout from public.game_settings`)).toEqual([{ santa_layout: 2 }]);
-    expect(await t.anon(`select 1 from public.santa_finds`)).toEqual([]);
+
+    // set 2 starts at zero; set 1's finds wait
+    expect(await t.anon(`select 1 from public.leaderboard`)).toEqual([]);
+    expect(await t.rpc("find_santa", [p.id, 3])).toBe(1);
+    expect(await t.anon(`select found from public.leaderboard`)).toEqual([{ found: 1 }]);
+    expect((await t.rpc<{ ok: { found: number }[] }>("admin_players", [CODE])).ok[0].found).toBe(1);
+
+    // reset clears the live set only
+    expect(await t.rpc<R>("admin_reset_finds", [CODE, null])).toEqual({ ok: true });
+    expect(await t.anon(`select layout, santa from public.santa_finds order by santa`)).toEqual([
+      { layout: 1, santa: 3 },
+      { layout: 1, santa: 4 },
+    ]);
+
+    // back to set 1: its count is back
+    expect(await t.rpc<R>("admin_set_santa_layout", [CODE, 1])).toEqual({ ok: true });
+    expect(await t.anon(`select found from public.leaderboard`)).toEqual([{ found: 2 }]);
     expect(await t.anon(`select name from public.players where id = '${p.id}'`)).toEqual([{ name: "Layla" }]);
-    expect((await t.anon(`select 1 from public.golden_santa where player_id = '${p.id}'`)).length).toBe(1);
     expect((await t.anon(`select message from public.ornaments where player_id = '${p.id}'`)).length).toBe(1);
     expect(await code(t.anon(`update public.game_settings set santa_layout = 1`))).toMatch(/^42501/);
   });
